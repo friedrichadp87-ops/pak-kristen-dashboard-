@@ -5116,7 +5116,11 @@ ATURAN PENTING:
 3. Klasifikasikan setiap soal sebagai salah satu dari: "pg", "matching_image", "essai", atau "essai_panjang".
 4. Untuk "pg", baca teks soal dan opsi A, B, C, D. Bila opsi berupa gambar, simpan deskripsi objektif pada opsiA_media/opsiB_media/opsiC_media/opsiD_media. Jangan mengarang opsi yang tidak terlihat.
 5. Untuk "matching_image", pertahankan nomor soal. Bila beberapa soal memakai kumpulan gambar yang sama, gunakan nilai kelompok_matching yang sama dan simpan pilihanGambar sebagai array {kode,deskripsi}. Jangan membuat kunci.
-6. Untuk "essai", isi opsiA-D kosong. Gunakan "essai_panjang" untuk jawaban panjang seperti doa, cerita, penjelasan, alasan, atau uraian beberapa kalimat.
+6. Bedakan tipe non-PG dengan TEGAS:
+   - "essai" = ISIAN / JAWABAN SINGKAT: soal melengkapi kalimat, mengisi titik-titik, menyebutkan satu istilah/nama, atau menjawab 1 kata sampai 1 kalimat pendek.
+   - "essai_panjang" = URAIAN / JAWABAN PANJANG: soal meminta menjelaskan, menguraikan, memberi alasan, menceritakan, menuliskan pendapat/doa, atau menyebutkan dan menjelaskan beberapa poin; biasanya berada pada bagian berjudul "Uraian", "Bagian III", atau sejenisnya.
+   - Jangan mengklasifikasikan semua soal non-PG sebagai "essai_panjang". Gunakan maksud perintah soal dan panjang jawaban yang diminta, bukan hanya letak/nomor soal.
+   - Untuk kedua tipe, isi opsiA-D kosong.
 7. Bila gambar menjadi bagian dari teks soal, isi media_soal_deskripsi dengan deskripsi objektif singkat.
 8. Hapus header/footer, nomor halaman, nama siswa, dan teks umum; pertahankan petunjuk khusus bagian soal seperti "Tariklah garis dengan memasangkan gambar".
 9. Jangan mengubah makna soal.
@@ -5835,13 +5839,15 @@ Jangan menambahkan teks di luar JSON.`;
             const soal = window.getSoalUntukLembarJawaban();
             const pg = soal.filter(s => String(s.tipe || '').toLowerCase() === 'pg');
             const matching = soal.filter(s => String(s.tipe || '').toLowerCase() === 'matching_image');
-            const essay = soal.filter(s => ['essai','essai_panjang'].includes(String(s.tipe || '').toLowerCase()));
-            const regularEssay = essay.filter(s => String(s.tipe || '').toLowerCase() === 'essai');
-            const longEssay = essay.filter(s => String(s.tipe || '').toLowerCase() === 'essai_panjang');
+            const regularEssay = soal.filter(s => String(s.tipe || '').toLowerCase() === 'essai');
+            const longEssay = soal.filter(s => String(s.tipe || '').toLowerCase() === 'essai_panjang');
             const setText=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=String(v)};
-            setText('countPGSheet',pg.length); setText('countEssaySheet',essay.length+matching.length); setText('countTotalSheet',soal.length);
+            setText('countPGSheet',pg.length);
+            setText('countShortEssaySheet',regularEssay.length);
+            setText('countLongEssaySheet',longEssay.length);
+            setText('countTotalSheet',soal.length);
             const summary=document.getElementById('answerSheetSummary');
-            if(summary) summary.innerHTML=soal.length?`✅ <strong>Kelas ${kelas} — ${jenis.toUpperCase()}</strong>: ${pg.length} PG + ${matching.length} mencocokkan gambar + ${regularEssay.length} isian/jawaban singkat + ${longEssay.length} jawaban panjang.`:`⚠️ Belum ada soal yang ditugaskan untuk <strong>Kelas ${kelas} — ${jenis.toUpperCase()}</strong>.`;
+            if(summary) summary.innerHTML=soal.length?`✅ <strong>Kelas ${kelas} — ${jenis.toUpperCase()}</strong>: ${pg.length} PG + ${matching.length} mencocokkan gambar + ${regularEssay.length} jawaban singkat + ${longEssay.length} jawaban panjang.`:`⚠️ Belum ada soal yang ditugaskan untuk <strong>Kelas ${kelas} — ${jenis.toUpperCase()}</strong>.`;
             const titleJenis=jenis==='pts'?'PENILAIAN TENGAH SEMESTER (PTS)':'PENILAIAN AKHIR SEMESTER (PAS)';
             let html=`<div class="answer-sheet-a4"><div class="answer-sheet-header"><h1 style="font-size:16pt;font-weight:700;">LEMBAR JAWABAN UJIAN</h1><h2 style="font-size:13pt;font-weight:700;">PENDIDIKAN AGAMA KRISTEN DAN BUDI PEKERTI</h2><p style="font-size:10.5pt;margin-top:4px;">${titleJenis}</p></div><div class="answer-sheet-meta"><div>Nama Siswa: __________________________________________</div><div>Kelas: ${kelas} &nbsp;&nbsp;&nbsp; Kode: __________________</div><div>Semester: ______________________________</div><div>Tahun Pelajaran: _______________________</div></div>`;
 
@@ -5876,21 +5882,21 @@ Jangan menambahkan teks di luar JSON.`;
                 html+=`</div>`;
             }
 
-            // ESAI REGULER = ISIAN / JAWABAN SINGKAT. Ruang dibuat ringkas agar hemat halaman.
+            // ISIAN / JAWABAN SINGKAT: satu petunjuk untuk seluruh bagian dan satu garis per nomor.
             if(regularEssay.length){
-                html+=`<div class="answer-sheet-section-title">C. ISIAN / JAWABAN SINGKAT</div>`;
+                html+=`<div class="answer-sheet-section-title">C. ISIAN / JAWABAN SINGKAT</div><div class="answer-sheet-short-hint">Tuliskan jawaban singkat / isian pada garis yang tersedia.</div>`;
                 regularEssay.forEach(s=>{
                     const n=window.getNomorSoalUniversal(s,'');
-                    html+=`<div class="answer-sheet-essay-item"><div class="answer-sheet-essay-label">${n}.</div><div class="answer-sheet-short-hint">Tuliskan jawaban singkat / isian pada garis berikut.</div><div class="answer-sheet-lines"><div class="answer-sheet-line short"></div><div class="answer-sheet-line short"></div><div class="answer-sheet-line short"></div></div></div>`;
+                    html+=`<div class="answer-sheet-short-item"><span class="answer-sheet-essay-label">${n}.</span><span class="answer-sheet-short-answer-line"></span></div>`;
                 });
             }
 
-            // ESAI PANJANG = URAIAN. Ruang jawaban lebih luas agar sesuai untuk cerita, alasan, doa, atau penjelasan.
+            // URAIAN / JAWABAN PANJANG: empat baris per nomor.
             if(longEssay.length){
-                html+=`<div class="answer-sheet-section-title">D. JAWABAN PANJANG / URAIAN</div>`;
+                html+=`<div class="answer-sheet-section-title">D. URAIAN / JAWABAN PANJANG</div>`;
                 longEssay.forEach(s=>{
                     const n=window.getNomorSoalUniversal(s,'');
-                    html+=`<div class="answer-sheet-essay-item"><div class="answer-sheet-essay-label">${n}.</div><div class="answer-sheet-short-hint">Tuliskan jawaban secara lengkap dan jelas.</div><div class="answer-sheet-lines">${'<div class="answer-sheet-line"></div>'.repeat(7)}</div></div>`;
+                    html+=`<div class="answer-sheet-essay-item"><div class="answer-sheet-essay-label">${n}.</div><div class="answer-sheet-short-hint">Tuliskan jawaban secara lengkap dan jelas.</div><div class="answer-sheet-lines">${'<div class="answer-sheet-line"></div>'.repeat(4)}</div></div>`;
                 });
             }
             if(!soal.length)html+=`<div class="alert alert-warning" style="margin-top:20px;">Belum ada soal aktif untuk kombinasi kelas dan jenis ujian yang dipilih.</div>`;
