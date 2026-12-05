@@ -1,0 +1,266 @@
+/* --- CSS DASHBOARD UTAMA --- */
+        body { display: flex; height: 100vh; overflow: hidden; background-color: #f4f6f9; }
+        
+        .sidebar { width: 250px; background: #343a40; color: white; display: flex; flex-direction: column; transition: left 0.3s ease-in-out; z-index: 1050; overflow-y: auto; }
+        .sidebar-header { padding: 20px; text-align: center; border-bottom: 1px solid #4f5962; font-weight: bold; font-size: 1.2rem; display: flex; justify-content: space-between; align-items: center;}
+        .sidebar a { color: #c2c7d0; text-decoration: none; padding: 15px 20px; display: block; border-bottom: 1px solid #4f5962; cursor: pointer;}
+        .sidebar a:hover, .sidebar a.active { background: #0d6efd; color: white; }
+        
+        .content { flex: 1; padding: 30px; overflow-y: auto; position: relative; }
+        .portal-brand-header { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+        .portal-brand-logo { width: 76px; height: 76px; object-fit: contain; flex: 0 0 auto; }
+        .portal-brand-text h2 { margin: 0; font-weight: 800; color: #1e293b; }
+        .portal-brand-text p { margin: 4px 0 0; color: #6c757d; }
+        @media (max-width: 576px) {
+            .portal-brand-logo { width: 62px; height: 62px; }
+            .portal-brand-header { gap: 12px; }
+            .portal-brand-text h2 { font-size: 1.35rem; }
+            .portal-brand-text p { font-size: .85rem; }
+        }
+        .card { box-shadow: 0 0 1px rgba(0,0,0,.125), 0 1px 3px rgba(0,0,0,.2); margin-bottom: 20px;}
+        
+        .checkbox-container { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; min-width: 200px; }
+        .checkbox-item { display: flex; flex-direction: column; align-items: center; font-size: 0.75rem; }
+        .checkbox-item input { transform: scale(1.2); margin-bottom: 3px; cursor: pointer; }
+        
+        .page-section { display: none; }
+        .page-section.active { display: block; }
+
+        /* --- PRINT RAPOR DAN LEMBAR JAWABAN DIBUAT TERPISAH AGAR TIDAK BENTROK --- */
+        @media print {
+            body.print-mode-rapor { display: block !important; background-color: white !important; }
+            body.print-mode-rapor > * { visibility: hidden !important; }
+            body.print-mode-rapor .sidebar,
+            body.print-mode-rapor .content,
+            body.print-mode-rapor #answerSheetPrintArea { display: none !important; }
+            body.print-mode-rapor #area-cetak,
+            body.print-mode-rapor #area-cetak * { visibility: visible !important; }
+            body.print-mode-rapor #area-cetak { display: block !important; position: absolute; left: 0; top: 0; width: 100%; padding: 20px; box-sizing: border-box; }
+        }
+
+        .kertas-kkg { font-family: "Times New Roman", Times, serif; color: black; display: none; }
+        .kertas-kkg.siap-cetak { display: block; }
+        
+        .kop-surat { display: flex; align-items: center; border-bottom: 3px solid black; padding-bottom: 10px; margin-bottom: 20px; }
+        .kop-surat img { width: 100px; margin-right: 20px; display: none; flex-shrink: 0; } 
+        .kop-teks { text-align: center; flex: 1; }
+        .kop-teks h4 { margin: 0; font-weight: bold; font-size: 16pt; line-height: 1.2; }
+        .kop-teks p { margin: 0; font-size: 10pt; line-height: 1.2; }
+        
+        .tabel-raport { width: 100%; border-collapse: collapse; margin-bottom: 30px; }
+        .tabel-raport th, .tabel-raport td { border: 1px solid black; padding: 8px; font-size: 12pt; }
+        
+        .tanda-tangan { float: right; text-align: center; width: 300px; font-size: 12pt; position: relative; }
+        .tanda-tangan p { margin: 0; position: relative; z-index: 2; }
+        
+        .ttd-box { min-height: 32mm; height: 32mm; display: flex; align-items: center; justify-content: center; position: relative; margin: 8px 0; overflow: visible; }
+        .ttd-box img { width: 50mm; max-width: 90mm; max-height: 24mm; height: auto; object-fit: contain; position: absolute; display: none; z-index: 1; }
+        .logo-cetak-rapor { width: 88px; height: 88px; max-width: 88px; max-height: 88px; object-fit: contain; flex-shrink: 0; }
+        .rapor-media-badge { font-size: .72rem; }
+        .ttd-size-preview { max-width: 240px; max-height: 90px; object-fit: contain; display: none; }
+
+
+        .input-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+        .rekap-readonly { min-width: 70px; border: 1px solid #dee2e6; border-radius: .375rem; padding: .5rem .35rem; background: #f8f9fa; font-weight: 700; text-align: center; }
+
+        /* --- KALENDER ABSENSI KELAS & GEREJA --- */
+        .calendar-session-wrap { display: flex; flex-wrap: wrap; gap: 8px; max-height: 280px; overflow-y: auto; padding: 4px; }
+        .calendar-session { min-width: 92px; border: 1px solid #dee2e6; border-radius: 8px; padding: 6px; background: #fff; text-align: center; }
+        .calendar-session .date { font-size: .76rem; font-weight: 700; line-height: 1.15; }
+        .calendar-session .meta { font-size: .68rem; color: #6c757d; }
+        .calendar-session.exam { background: #fff3cd; border-color: #ffe69c; }
+        .calendar-session.holiday { background: #f8d7da; border-color: #f1aeb5; }
+        .calendar-class-badge { font-size: .72rem; }
+        .calendar-config-table textarea { min-height: 88px; }
+
+        /* Absensi Gereja menggunakan pola kartu yang membungkus seperti Absensi Kelas.
+           Daftar 52 tanggal tidak lagi memaksa tabel melebar ke samping. */
+        .gereja-session-wrap {
+            display: flex;
+            flex-wrap: wrap;
+            align-content: flex-start;
+            gap: 6px;
+            max-height: 280px;
+            max-width: 100%;
+            min-width: 0;
+            overflow-x: hidden;
+            overflow-y: auto;
+            padding: 4px 2px 8px;
+            scrollbar-width: thin;
+            box-sizing: border-box;
+        }
+        .gereja-session {
+            flex: 0 0 84px;
+            width: 84px;
+            min-width: 84px;
+            border: 1px solid #dee2e6;
+            border-radius: 8px;
+            padding: 5px;
+            background: #fff;
+            text-align: center;
+            cursor: pointer;
+            user-select: none;
+            box-sizing: border-box;
+        }
+        .gereja-session:hover { transform: translateY(-1px); }
+        .gereja-session.checked { border-color: #198754; background: #eaf7ef; }
+        .gereja-session input { margin-bottom: 4px; }
+        .gereja-session .date { font-size: .72rem; font-weight: 700; line-height: 1.15; }
+        .gereja-session .meta { font-size: .65rem; color: #6c757d; }
+        .gereja-session .week-label { font-size: .62rem; color: #6c757d; margin-top: 2px; }
+        .gereja-session .absen-grj-status { font-size: .62rem; line-height: 1.1; margin-top: 3px; }
+        .table-absen-compact { table-layout: fixed; width: 100%; margin-bottom: .5rem; }
+        .table-absen-compact .absen-siswa-cell { width: 220px; overflow-wrap: anywhere; }
+        .table-absen-compact td:last-child { min-width: 0; width: auto; }
+        @media (max-width: 1200px) {
+            .table-absen-compact .absen-siswa-cell { width: 185px; }
+        }
+        @media (max-width: 768px) {
+            .gereja-session { flex-basis: 78px; width: 78px; min-width: 78px; padding: 4px; }
+            .gereja-session .date { font-size: .68rem; }
+            .table-absen-compact .absen-siswa-cell { width: 145px; font-size: .8rem; }
+        }
+
+        /* --- ADMINISTRASI TP --- */
+        #gridTPUniversal .card textarea { min-height: 125px; resize: vertical; }
+        #gridTPUniversal .card-header { min-height: 58px; }
+        #gridTPUniversal .btn { white-space: nowrap; }
+
+        /* --- KOMENTAR AI: jangan potong teks dan tetap pertahankan baris dari AI --- */
+        .ai-comment-text {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+            line-height: 1.6;
+        }
+
+        /* Utility Class Role */
+        .role-guru { display: none; }
+        .role-siswa { display: none; }
+
+        /* --- RESPONSIVE MOBILE & TABLET (HP) --- */
+        .mobile-header { display: none; background: #343a40; color: white; padding: 15px 20px; align-items: center; justify-content: space-between; z-index: 1040; width: 100%; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
+        .overlay-bg { display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.5); z-index: 1030; }
+
+        @media (max-width: 768px) {
+            body { flex-direction: column; }
+            .mobile-header { display: flex; }
+            .sidebar { position: fixed; left: -260px; top: 0; height: 100dvh; box-shadow: 2px 0 5px rgba(0,0,0,0.2); }
+            .sidebar.open { left: 0; }
+            .overlay-bg.show { display: block; }
+            .content { padding: 15px; width: 100%; height: calc(100vh - 60px); }
+        }
+
+        /* --- KARTU NILAI PORTAL SISWA: RAPI, PADAT, DAN RESPONSIF --- */
+        .portal-nilai-grid {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 12px;
+            align-items: stretch;
+        }
+        .portal-nilai-grid > .portal-stat-card {
+            width: auto !important;
+            max-width: none !important;
+            flex: none !important;
+            margin: 0 !important;
+        }
+        .portal-stat-card {
+            min-width: 0;
+        }
+        .portal-stat-box {
+            min-height: 104px;
+            height: 100%;
+            padding: 14px 10px !important;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            background: #f8f9fa;
+            border: 1px solid #dfe3e8 !important;
+            border-radius: 10px !important;
+            box-shadow: 0 1px 3px rgba(0,0,0,.06);
+        }
+        .portal-stat-box h6 {
+            margin: 0;
+            font-size: .78rem;
+            line-height: 1.25;
+            font-weight: 600;
+            color: #495057;
+        }
+        .portal-stat-box h3 {
+            margin: 0;
+            font-size: 1.45rem;
+            line-height: 1.05;
+        }
+        @media (max-width: 1200px) {
+            .portal-nilai-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        }
+        @media (max-width: 768px) {
+            .portal-nilai-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+            .portal-stat-box { min-height: 98px; }
+        }
+        @media (max-width: 480px) {
+            .portal-nilai-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+            .portal-stat-box { min-height: 92px; padding: 11px 7px !important; }
+            .portal-stat-box h6 { font-size: .72rem; }
+            .portal-stat-box h3 { font-size: 1.25rem; }
+        }
+
+        /* --- CATATAN IBADAH SISWA --- */
+        .catatan-ibadah-stat { min-height: 110px; }
+        .catatan-ibadah-table th { white-space: nowrap; }
+        .catatan-ibadah-summary { white-space: pre-wrap; line-height: 1.55; }
+        .catatan-ibadah-status { min-width: 132px; display: inline-block; text-align: center; }
+        .catatan-ibadah-date { font-weight: 700; white-space: nowrap; }
+        .catatan-ibadah-card { border-left: 4px solid #0d6efd; }
+        .catatan-ibadah-history .card { transition: transform .15s ease, box-shadow .15s ease; }
+        .catatan-ibadah-history .card:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,.08); }
+        #catatanIbadahTanggal { background-color: #f8f9fa; font-weight: 700; }
+        @media (max-width: 768px) {
+            .catatan-ibadah-table { font-size: .86rem; }
+        }
+
+        /* --- GENERATOR LEMBAR JAWABAN UJIAN --- */
+        .answer-sheet-print-only { display: none; }
+        .answer-sheet-preview { background: #fff; border: 1px solid #dee2e6; border-radius: 10px; padding: 18px; }
+        .answer-sheet-a4 { width: 210mm; min-height: 297mm; margin: 0 auto; background: #fff; color: #000; padding: 12mm; box-sizing: border-box; }
+        .answer-sheet-header { text-align: center; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 12px; }
+        .answer-sheet-header h1, .answer-sheet-header h2, .answer-sheet-header p { margin: 0; }
+        .answer-sheet-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin-bottom: 10px; font-size: 11pt; }
+        .answer-sheet-meta div { border-bottom: 1px solid #000; padding: 5px 0; }
+        .answer-sheet-section-title { font-weight: 700; font-size: 11pt; margin: 10px 0 6px; border-left: 4px solid #000; padding-left: 8px; }
+        .answer-sheet-pg-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; align-items: stretch; }
+        .answer-sheet-pg-row { display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 9.5pt; min-height: 28px; padding: 3px 4px; border: 1px solid #ddd; border-radius: 4px; break-inside: avoid; }
+        .answer-sheet-pg-row .answer-sheet-pg-no { flex: 0 0 auto; min-width: 20px; text-align: right; }
+        .answer-sheet-pg-no { width: 28px; font-weight: 700; }
+        .answer-sheet-bubble { width: 16px; height: 16px; border: 1.5px solid #000; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 8pt; line-height: 1; }
+        .answer-sheet-essay-item { margin-bottom: 10px; break-inside: avoid; page-break-inside: avoid; }
+        .answer-sheet-essay-label { font-weight: 700; font-size: 10.5pt; margin-bottom: 5px; }
+        .answer-sheet-lines { display: grid; gap: 0; }
+        .answer-sheet-line { height: 8mm; border-bottom: 1px solid #999; }
+        .answer-sheet-line.short { height: 6mm; }
+        .answer-sheet-question-text { font-size: 9.5pt; line-height: 1.3; margin-bottom: 4px; }
+        .answer-sheet-short-hint { font-size: 8.5pt; color: #555; margin-bottom: 3px; }
+
+        .answer-sheet-matching-wrap{margin:6px 0 12px;break-inside:avoid}.answer-sheet-matching-row{display:flex;gap:10px;align-items:center;margin:6px 0;padding:4px 0}.answer-sheet-matching-no{width:42px;font-weight:700;font-size:10.5pt}.matching-answer-box{width:48px;height:28px;border:1.5px solid #000;display:inline-flex;align-items:center;justify-content:center;font-weight:700;background:#fff}.answer-sheet-image-key{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;border:1px solid #b9c2cc;background:#fff;padding:8px;margin:6px 0 10px}.image-key-chip{min-height:74px;border:1px solid #555;padding:4px;text-align:center;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:8.5pt}.image-key-chip img{max-width:100%;max-height:58px;object-fit:contain;display:block}.image-key-chip .image-desc{font-size:8pt;line-height:1.1}.answer-sheet-section-title{page-break-inside:avoid}
+@media (max-width: 700px){.answer-sheet-image-key{grid-template-columns:repeat(3,minmax(0,1fr))}.answer-sheet-pg-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+        .answer-sheet-footer { margin-top: 12px; padding-top: 8px; border-top: 1px solid #000; font-size: 9pt; text-align: center; }
+        @media print {
+            body.print-mode-answer-sheet { display: block !important; background: #fff !important; overflow: visible !important; }
+            body.print-mode-answer-sheet > * { visibility: hidden !important; }
+            body.print-mode-answer-sheet .sidebar,
+            body.print-mode-answer-sheet .mobile-header,
+            body.print-mode-answer-sheet .overlay-bg,
+            body.print-mode-answer-sheet #login-screen,
+            body.print-mode-answer-sheet .content,
+            body.print-mode-answer-sheet #area-cetak { display: none !important; }
+            body.print-mode-answer-sheet #answerSheetPrintArea,
+            body.print-mode-answer-sheet #answerSheetPrintArea * { visibility: visible !important; }
+            body.print-mode-answer-sheet #answerSheetPrintArea { display: block !important; position: absolute; left: 0; top: 0; width: 100%; margin: 0; padding: 0; }
+            body.print-mode-answer-sheet .answer-sheet-a4 { width: 210mm; min-height: 297mm; margin: 0; box-shadow: none !important; border: none !important; page-break-after: always; }
+            body.print-mode-answer-sheet .answer-sheet-pg-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+            body.print-mode-answer-sheet .answer-sheet-pg-row { font-size: 9pt; min-height: 25px; padding: 2px 3px; }
+            body.print-mode-answer-sheet .answer-sheet-bubble { width: 15px; height: 15px; font-size: 7pt; }
+        }
