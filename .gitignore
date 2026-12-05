@@ -1,0 +1,23 @@
+# Environment variables and private credentials
+.env
+.env.*
+!.env.example
+serviceAccount*.json
+*-firebase-adminsdk-*.json
+
+# Firebase / Netlify local tooling
+.firebase/
+.netlify/
+firebase-debug.log
+firestore-debug.log
+database-debug.log
+
+# Dependencies and build output (not required for this static app)
+node_modules/
+dist/
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.vscode/
+*.log
