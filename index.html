@@ -187,8 +187,8 @@
                         <select id="editSoalTipe" class="form-select" onchange="window.toggleTipeSoalEdit()">
                             <option value="pg">Pilihan Ganda</option>
                             <option value="matching_image">Mencocokkan Gambar</option>
-                            <option value="essai">Esai / Uraian</option>
-                            <option value="essai_panjang">Jawaban Panjang</option>
+                            <option value="essai">Isian / Jawaban Singkat (1 baris)</option>
+                            <option value="essai_panjang">Uraian / Jawaban Panjang (3–4 baris)</option>
                         </select>
                         <label for="editSoalKategori" class="form-label mt-2">Kategori soal dan kunci</label>
                         <select id="editSoalKategori" class="form-select" onchange="if(this.value === 'praktik_agama') { document.getElementById('editSoalKelas').value='6'; window.updateOpsiBabSoalEdit(); }">
@@ -783,8 +783,8 @@
                             <select id="soalTipe" class="form-select mb-2" onchange="window.toggleTipeSoal()" required>
                                 <option value="pg">Pilihan Ganda</option>
                                 <option value="matching_image">Mencocokkan Gambar</option>
-                                <option value="essai">Esai / Uraian</option>
-                                <option value="essai_panjang">Jawaban Panjang</option>
+                                <option value="essai">Isian / Jawaban Singkat (1 baris)</option>
+                                <option value="essai_panjang">Uraian / Jawaban Panjang (3–4 baris)</option>
                             </select>
                             <textarea id="soalTeks" class="form-control mb-2" rows="2" placeholder="Teks Soal..." required></textarea>
                             <div id="areaOpsiPG">
@@ -1228,7 +1228,8 @@
                     <div class="col-12">
                         <div class="d-flex flex-wrap gap-2">
                             <span class="badge bg-primary fs-6">PG: <span id="countPGSheet">0</span></span>
-                            <span class="badge bg-warning text-dark fs-6">Esai/Uraian: <span id="countEssaySheet">0</span></span>
+                            <span class="badge bg-info text-dark fs-6">Jawaban Singkat: <span id="countShortEssaySheet">0</span></span>
+                            <span class="badge bg-warning text-dark fs-6">Jawaban Panjang: <span id="countLongEssaySheet">0</span></span>
                             <span class="badge bg-secondary fs-6">Total: <span id="countTotalSheet">0</span></span>
                         </div>
                     </div>
