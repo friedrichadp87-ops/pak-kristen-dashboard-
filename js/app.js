@@ -1922,7 +1922,8 @@ FORMAT JSON WAJIB:
   "kelas": [
     {
       "kelas": 1,
-      "judul": "SOAL ASTS SEMESTER GANJIL - KELAS I",
+      "judul": "SOAL ASAS SEMESTER 1 - KLS 1",
+      "kosong": false,
       "bagian": [
         {
           "nama": "Pilihan Ganda",
@@ -1944,11 +1945,17 @@ FORMAT JSON WAJIB:
           ]
         }
       ]
+    },
+    {
+      "kelas": 3,
+      "judul": "KUNCI JAWABAN SOAL ASAS SEMESTER GANJIL - KELAS III",
+      "kosong": true,
+      "bagian": []
     }
   ]
 }
 
-Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau kelas yang tidak terbaca.`;
+Hanya masukkan kelas yang benar-benar ditemukan. Untuk kelas yang ditemukan namun kosong, tetap keluarkan objek kelas dengan "kosong": true dan "bagian": []. Jangan menambahkan nomor atau kelas yang tidak terbaca.`;
 
                 const promptFinal = isDocx
                     ? prompt + '\n\nTEKS DOKUMEN WORD HASIL EKSTRAKSI MAMMOTH (PERTAHANKAN PEMISAH || ANTAR-KOLOM TABEL):\n' + docxText
@@ -2072,18 +2079,41 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
                     const pgParts = [];
                     const bagianLain = [];
                     const kunciPerNomor = {};
+                    const nomorTerpakai = new Set();
+                    const nomorPGEksplisit = bagian.flatMap(b => {
+                        const nama = String(b?.nama || '').toLowerCase();
+                        if (!/pilihan\s*ganda|multiple|\bpg\b/.test(nama)) return [];
+                        return (Array.isArray(b?.items) ? b.items : [])
+                            .map(it => Number(String(it?.nomor ?? '').replace(/\D/g, '')))
+                            .filter(n => Number.isFinite(n) && n > 0);
+                    });
+                    const nomorPGTerakhir = nomorPGEksplisit.length ? Math.max(...nomorPGEksplisit) : 0;
+                    let nomorOtomatisIsian = nomorPGTerakhir + 1;
 
                     for (const b of bagian) {
-                        const namaLower = String(b?.nama || '').toLowerCase();
+                        const nama = String(b?.nama || 'Bagian Soal').trim();
+                        const namaLower = nama.toLowerCase();
+                        const isPG = /pilihan\s*ganda|multiple|\bpg\b/.test(namaLower);
+                        const isIsianSingkat = /isian|jawaban\s*singkat|isilah\s*singkat|jawaban\s*pendek/.test(namaLower);
                         const items = Array.isArray(b?.items) ? b.items : [];
                         for (const it of items) {
-                            const nomor = Number(String(it?.nomor ?? '').replace(/\D/g, ''));
+                            const rawNomor = String(it?.nomor ?? '').trim();
+                            let nomor = Number(rawNomor.replace(/\D/g, ''));
                             const kunci = String(it?.kunci ?? '').trim();
-                            if (!Number.isFinite(nomor) || nomor <= 0 || !kunci) continue;
-                            if (/pilihan\s*ganda|multiple|\bpg\b/.test(namaLower)) {
+                            if (!kunci) continue;
+
+                            // Nomor eksplisit selalu dipertahankan; nomor otomatis hanya untuk bagian isian.
+                            if ((!Number.isFinite(nomor) || nomor <= 0) && isIsianSingkat) {
+                                while (nomorTerpakai.has(nomorOtomatisIsian)) nomorOtomatisIsian++;
+                                nomor = nomorOtomatisIsian++;
+                            }
+                            if (!Number.isFinite(nomor) || nomor <= 0) continue;
+                            nomorTerpakai.add(nomor);
+
+                            if (isPG) {
                                 pgParts.push({nomor, kunci:window._normalisasiJawabanPG(kunci) || kunci});
                             } else {
-                                bagianLain.push({nama:String(b?.nama || 'Bagian Soal').trim(), nomor, kunci});
+                                bagianLain.push({nama, nomor, kunci});
                             }
                             kunciPerNomor[nomor] = kunci;
                         }
@@ -2091,7 +2121,7 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
 
                     // Header kelas ditemukan tetapi tidak ada satu pun pasangan nomor-kunci yang valid.
                     // Jangan masukkan field kelas ini ke updatePayload agar kunci lama tetap aman.
-                    if (!Object.keys(kunciPerNomor).length) {
+                    if (rec.kosong === true || !Object.keys(kunciPerNomor).length) {
                         kelasKosong.push(kelas);
                         continue;
                     }
