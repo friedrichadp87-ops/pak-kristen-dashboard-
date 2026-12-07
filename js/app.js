@@ -2446,6 +2446,7 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
             }
             const items = Array.isArray(window.scanFotoJawabanTersimpan) ? window.scanFotoJawabanTersimpan : [];
             if (!items.length) throw new Error('Tidak ada file lembar jawaban yang dapat diarsipkan.');
+            const archiveId = await window._idDokumenArsipScan(fingerprint);
 
             if (window.scanArsipPendingFingerprint !== fingerprint) {
                 window.scanArsipPendingFingerprint = fingerprint;
@@ -2468,7 +2469,7 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
                 const namaFile = item.namaFile || `lembar-${i+1}.${ext}`;
                 const file = new File([blob], namaFile, {type:mime});
                 const asset = await window._scanDenganBatasWaktu(
-                    window.simpanGambarKeRTDB(file, 'scan', `${idSiswa}_${jenis}`, file.name),
+                    window.simpanGambarKeRTDB(file, 'scan', `${idSiswa}_${jenis}`, file.name, fingerprint ? `${archiveId}_${i+1}` : ''),
                     60000,
                     `Upload arsip file "${namaFile}" belum mendapat konfirmasi Firebase dalam 60 detik. Periksa koneksi lalu tekan tombol lagi.`
                 );
@@ -2479,7 +2480,6 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
             const fileMetadata = Array.isArray(window.scanArsipFileMetadataAktif) && window.scanArsipFileMetadataAktif.length
                 ? window.scanArsipFileMetadataAktif
                 : items.map(x => ({nama_file:x.namaFile || '', ukuran_asli:0, mime_type:x.mimeType || ''}));
-            const archiveId = await window._idDokumenArsipScan(fingerprint);
             await window._scanDenganBatasWaktu(
                 setDoc(doc(db, 'jawaban_ujian', archiveId), {
                     id_siswa:idSiswa, nama_siswa:siswa.nama_siswa, kode_unik:siswa.kode_unik, kelas:siswa.kelas,
@@ -4897,7 +4897,7 @@ Kembalikan HANYA JSON valid dengan format:
             });
         };
 
-        window.simpanGambarKeRTDB = async function(file, kategori, idReferensi, namaFile = '') {
+        window.simpanGambarKeRTDB = async function(file, kategori, idReferensi, namaFile = '', idAsetTetap = '') {
             const mime = String(file?.type || '').toLowerCase();
             const isPdf = mime === 'application/pdf' || String(file?.name || '').toLowerCase().endsWith('.pdf');
             let hasil;
@@ -4915,7 +4915,7 @@ Kembalikan HANYA JSON valid dengan format:
             }
             const safeKategori = String(kategori || 'lain').replace(/[^a-zA-Z0-9_-]/g, '_');
             const safeId = String(idReferensi || crypto.randomUUID()).replace(/[^a-zA-Z0-9_-]/g, '_');
-            const assetId = crypto.randomUUID();
+            const assetId = String(idAsetTetap || crypto.randomUUID()).replace(/[^a-zA-Z0-9_-]/g, '_');
             const path = `${window.rtdbPrefix}/${safeKategori}/${safeId}/${assetId}`;
             await rtdbSet(rtdbRef(rtdb, path), {
                 dataUrl: hasil.dataUrl,
