@@ -1889,20 +1889,22 @@ DOKUMEN SUMBER:
 - Semester yang dipilih guru: ${semesterLabel}
 - Jenis yang dipilih guru untuk database: ${String(jenisPilihan || '').toUpperCase()}
 
-PENTING:
-1. Dokumen dapat berupa satu PDF yang berisi banyak halaman dan Kunci Jawaban beberapa kelas sekaligus.
-2. Fokus klasifikasi hanya untuk SD Kelas 1, 2, 3, 4, 5, dan 6. Jangan membuat kelas 7-12.
-3. Kenali header kelas meskipun menggunakan angka Romawi: KELAS I=1, II=2, III=3, IV=4, V=5, VI=6.
-4. Contoh header yang harus dikenali: "SOAL ASTS SEMESTER GANJIL - KELAS I", "KELAS II", dan seterusnya.
-5. Dokumen KKG dapat memiliki format tabel padat seperti "No KJ No KJ", misalnya "1 C 6 A 11 B". Baca pasangan nomor-kunci secara berurutan.
-6. Pertahankan semua nomor soal dan kelompok/bagian soal yang ada. Jangan menggeser nomor.
-7. Pisahkan bagian "Pilihan Ganda", "Tarik Garis", "Jawaban Singkat", "Isian singkat", "Uraian", "Essai", atau nama bagian lain sebagaimana tertulis.
-8. Untuk setiap nomor, simpan jawaban/kunci asli sedekat mungkin dengan dokumen. Jangan meringkas sehingga makna jawaban berubah.
-9. Bila jawaban berupa daftar a/b/c atau beberapa alternatif yang memang dicantumkan KKG, pertahankan semuanya.
-10. Jangan menilai atau memperbaiki isi kunci. Tugas hanya membaca dan mengklasifikasikan.
-11. Deteksi semester dari isi dokumen. "Semester Ganjil" = "Semester 1", "Semester Genap" = "Semester 2". Jangan menebak bila tidak ada.
-12. "ASTS" boleh dicatat sebagai jenis dokumen sumber tanpa mengubahnya menjadi PTS/PAS secara paksa. Sistem database tetap memakai jenis pilihan guru.
-13. Kembalikan HANYA JSON valid. Jangan gunakan Markdown.
+PENTING — ATURAN PEMBACAAN DOKUMEN KKG:
+1. Sumber dapat berupa satu PDF, beberapa foto/halaman, atau teks/HTML hasil ekstraksi Microsoft Word (.docx). Dokumen dapat memuat kunci beberapa kelas sekaligus.
+2. Fokus hanya SD Kelas 1 sampai 6. Kenali variasi header: "KLS 1", "KELAS 1", "KELAS I", "KELAS II", "KELAS III", "KELAS IV", "KELAS V", "KELAS VI", juga variasi ejaan/kapitalisasi.
+3. Pemetaan Romawi: I=1, II=2, III=3, IV=4, V=5, VI=6. "KLS 1" sama dengan "KELAS I". Judul boleh mengandung ASAS atau ASTS.
+4. ASAS/ASTS adalah jenis dokumen sumber, BUKAN jenis database. Jenis ujian penyimpanan harus mengikuti pilihan guru: ${String(jenisPilihan || '').toUpperCase()}. Jangan mengganti dropdown menjadi PTS/PAS berdasarkan judul.
+5. Semester Ganjil berarti Semester 1 dan Semester Genap berarti Semester 2. Jika dropdown Semester Kunci telah dipilih, WAJIB simpan mengikuti dropdown itu walaupun judul dokumen menyebut ASAS/ASTS atau semester berbeda. Laporkan perbedaan sebagai catatan, jangan membatalkan penyimpanan.
+6. TABEL PILIHAN GANDA MULTI-KOLOM: baca setiap pasangan kolom nomor-jawaban terpisah. Format dapat berupa "No | KJ | No | KJ | No | KJ" (3 pasangan, umumnya Kelas 1-4 nomor 1-15) atau "Nomor | Jawab | Nomor | Jawab | Nomor | Jawab | Nomor | Jawab" (4 pasangan, umumnya Kelas 5-6 nomor 1-20). Pada setiap baris, ambil pasangan (kolom 1,2), (3,4), (5,6), dan (7,8) jika ada.
+7. Jangan hanya membaca pasangan pertama dalam baris tabel. Kumpulkan semua pasangan dari semua kolom, lalu urutkan semua item menaik berdasarkan nomor sebenarnya sebelum dikembalikan.
+8. Kenali judul bagian: Pilihan Ganda/PG; Isian, Jawaban Singkat, Isilah singkat, Isian singkat; Uraian, III, Uraian, Essai, dan variasi judul serupa. Pertahankan nama bagian sumber.
+9. Jika ada dua pasang nomor-jawaban dalam satu baris/sel, misalnya "16. kuasa    21. kudus", pecah menjadi dua item terpisah: 16=kuasa dan 21=kudus. Jangan gabungkan teks atau nomor.
+10. Bila bagian Isian/Jawaban Singkat sama sekali tidak menampilkan nomor, nomor item dimulai setelah nomor Pilihan Ganda tertinggi pada kelas tersebut (contoh PG terakhir 15, isian tanpa nomor menjadi 16 dst). Untuk campuran nomor eksplisit dan kosong, pertahankan nomor eksplisit lalu isi nomor berikutnya yang belum dipakai.
+11. Jangan memaksa nomor berurutan jika sumber memang melompat. Contoh setelah nomor 30 langsung Uraian 36-40: pertahankan 30 dan 36-40, jangan ubah 36 menjadi 31.
+12. Jika header kelas ditemukan tetapi tidak ada jawaban yang tertulis/terbaca, tetap keluarkan objek kelas dengan "kosong": true dan "bagian": []. Jangan mengarang kunci.
+13. Pertahankan kunci asli, termasuk jawaban panjang, daftar a/b/c, beberapa alternatif, dan tanda baca. Jangan meringkas, memperbaiki, atau memberi nilai.
+14. Jangan menambahkan kelas yang tidak ditemukan. Kelas yang ditemukan namun kosong wajib tetap dilaporkan sebagai kosong.
+15. Kembalikan HANYA JSON valid tanpa Markdown atau komentar di luar JSON.
 
 FORMAT JSON WAJIB:
 {
@@ -1982,9 +1984,9 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
                 if (!semesterFinal) {
                     throw new Error('Semester dokumen tidak berhasil dideteksi. Pilih Semester 1 atau Semester 2 secara manual lalu ulangi upload.');
                 }
-                if (semesterPilihan && semesterTerdeteksi && semesterTerdeteksi !== semesterPilihan) {
-                    throw new Error(`Dokumen terdeteksi sebagai ${semesterTerdeteksi}, sedangkan pilihan guru adalah ${semesterPilihan}. Kunci tidak disimpan agar semester tidak tertukar.`);
-                }
+                const peringatanSemester = semesterPilihan && semesterTerdeteksi && semesterTerdeteksi !== semesterPilihan
+                    ? `Semester sumber terdeteksi ${semesterTerdeteksi}, tetapi penyimpanan mengikuti pilihan guru ${semesterPilihan}.`
+                    : '';
                 if (!semesterPilihan && semesterTerdeteksi) {
                     const semesterEl = document.getElementById('scanKunciSemester');
                     if (semesterEl) semesterEl.value = semesterTerdeteksi;
@@ -1995,7 +1997,7 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
                     const digits = raw.match(/\d+/);
                     if (digits) return Number(digits[0]);
                     const roman = {I:1,II:2,III:3,IV:4,V:5,VI:6};
-                    return roman[raw.replace(/KELAS|CLASS/g,'').replace(/[^IVX]/g,'')] || NaN;
+                    return roman[raw.replace(/KELAS|KLS|CLASS/g,'').replace(/[^IVX]/g,'')] || NaN;
                 };
 
                 const mapKelas = new Map();
