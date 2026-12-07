@@ -2049,6 +2049,8 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
 
                 const updatePayload = {};
                 const preview = [];
+                const kelasDisimpan = [];
+                const kelasKosong = [];
                 const importedAt = new Date().toISOString();
 
                 for (const kelas of kelasTerdeteksi) {
@@ -2068,22 +2070,29 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
                         for (const it of items) {
                             const nomor = Number(String(it?.nomor ?? '').replace(/\D/g, ''));
                             const kunci = String(it?.kunci ?? '').trim();
-                            if (!Number.isFinite(nomor) || !kunci) continue;
-                            if (/pilihan\s*ganda|multiple|pg/.test(namaLower)) {
-                                pgParts.push(`${nomor} ${window._normalisasiJawabanPG(kunci) || kunci}`);
+                            if (!Number.isFinite(nomor) || nomor <= 0 || !kunci) continue;
+                            if (/pilihan\s*ganda|multiple|\bpg\b/.test(namaLower)) {
+                                pgParts.push({nomor, kunci:window._normalisasiJawabanPG(kunci) || kunci});
                             } else {
                                 bagianLain.push({nama:String(b?.nama || 'Bagian Soal').trim(), nomor, kunci});
                             }
-                            // Jangan hanya bergantung pada parser teks; simpan juga hasil struktur AI.
                             kunciPerNomor[nomor] = kunci;
                         }
                     }
 
-                    // Format kompatibel dengan database lama + mudah dibaca manusia.
-                    // PG ditulis padat agar parser legacy juga bisa membacanya; bagian lain tetap bernomor.
+                    // Header kelas ditemukan tetapi tidak ada satu pun pasangan nomor-kunci yang valid.
+                    // Jangan masukkan field kelas ini ke updatePayload agar kunci lama tetap aman.
+                    if (!Object.keys(kunciPerNomor).length) {
+                        kelasKosong.push(kelas);
+                        continue;
+                    }
+
+                    pgParts.sort((a,b) => a.nomor - b.nomor);
+                    bagianLain.sort((a,b) => a.nomor - b.nomor);
+                    const namaBagianLain = [...new Set(bagianLain.map(x => x.nama))];
                     const teks = [
-                        pgParts.length ? `I. Pilihan Ganda\n${pgParts.join('  ')}` : '',
-                        ...[...new Set(bagianLain.map(x=>x.nama))].map(nama => {
+                        pgParts.length ? `I. Pilihan Ganda\n${pgParts.map(x => `${x.nomor} ${x.kunci}`).join('  ')}` : '',
+                        ...namaBagianLain.map(nama => {
                             const rows = bagianLain.filter(x=>x.nama===nama).map(x=>`${x.nomor}. ${x.kunci}`);
                             return `II. ${nama}\n${rows.join('\n')}`;
                         }),
@@ -2091,46 +2100,71 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
                     ].filter(Boolean).join('\n\n').trim();
 
                     const field = window._fieldKunciScan(jenisPilihan, semesterFinal, String(kelas));
-                    if (!field || !teks) continue;
+                    if (!field || !teks) {
+                        kelasKosong.push(kelas);
+                        continue;
+                    }
 
                     updatePayload[field] = teks;
                     updatePayload[`${field}_updated_at`] = importedAt;
-                    updatePayload[`${field}_format`] = 'KKG_SD_PDF_AI_CLASSIFIED';
+                    updatePayload[`${field}_format`] = isDocx ? 'KKG_SD_DOCX_AI_CLASSIFIED' : 'KKG_SD_PDF_AI_CLASSIFIED';
                     updatePayload[`${field}_kelas`] = Number(kelas);
                     updatePayload[`${field}_sumber_file`] = String(file.name || '-');
                     updatePayload[`${field}_jenis_dokumen`] = jenisDokumen || 'KKG';
                     updatePayload[`${field}_semester_terdeteksi`] = semesterTerdeteksi || semesterFinal;
                     updatePayload[`${field}_kunci_per_nomor`] = kunciPerNomor;
-                    updatePayload[`${field}_bagian_terstruktur`] = bagian.reduce((obj,b)=>{
-                        const nama=String(b?.nama||'Bagian Soal').trim();
-                        obj[nama]=Array.isArray(b?.items)?b.items:[];
+                    updatePayload[`${field}_bagian_terstruktur`] = bagian.reduce((obj,b) => {
+                        const nama = String(b?.nama || 'Bagian Soal').trim();
+                        const items = Array.isArray(b?.items) ? [...b.items] : [];
+                        items.sort((x,y) => (Number(x?.nomor) || 0) - (Number(y?.nomor) || 0));
+                        obj[nama] = items;
                         return obj;
-                    },{});
+                    }, {});
 
+                    kelasDisimpan.push(kelas);
                     preview.push(`Kelas ${kelas}: ${Object.keys(kunciPerNomor).length} nomor`);
                 }
 
                 if (!Object.keys(updatePayload).length) {
+                    if (kelasKosong.length) {
+                        const pesanKosong = `Tidak ada kunci yang disimpan. Kelas ${kelasKosong.sort((a,b)=>a-b).join(', ')} dilewati karena kosong/tidak memiliki jawaban terbaca. Kunci lama tetap dipertahankan.`;
+                        setStatus('⚠️ ' + pesanKosong);
+                        await window.muatKunciTersimpan(false);
+                        alert('⚠️ Dokumen berhasil dibaca, tetapi kelas yang ditemukan kosong atau belum memiliki kunci terbaca.\n\n' + pesanKosong);
+                        return;
+                    }
                     throw new Error('Tidak ada Kunci KKG kelas 1-6 yang valid untuk disimpan.');
                 }
 
-                setStatus(`💾 Menyimpan hasil klasifikasi KKG: <strong>${kelasTerdeteksi.map(k=>`Kelas ${k}`).join(', ')}</strong>...`);
+                setStatus(`💾 Menyimpan hasil klasifikasi KKG: <strong>${kelasDisimpan.map(k=>`Kelas ${k}`).join(', ')}</strong>...`);
                 await setDoc(doc(db, 'pengaturan', 'kunci_ai_scan'), updatePayload, {merge:true});
 
                 const kelasSaatIni = Number(document.getElementById('scanKunciKelas')?.value || 1);
                 const fieldSaatIni = window._fieldKunciScan(jenisPilihan, semesterFinal, kelasSaatIni);
-                if (textarea) textarea.value = String(updatePayload[fieldSaatIni] || '');
+                if (textarea) {
+                    if (Object.prototype.hasOwnProperty.call(updatePayload, fieldSaatIni)) {
+                        textarea.value = String(updatePayload[fieldSaatIni] || '');
+                    } else {
+                        // Kelas kosong tidak menimpa nilai lama; tampilkan lagi kunci yang sudah tersimpan.
+                        await window.muatKunciTersimpan(false);
+                    }
+                }
 
                 await window.perbaruiStatusKunciSiswa();
                 setStatus(`✅ Kunci KKG ${semesterFinal} berhasil diklasifikasikan dan disimpan: <strong>${preview.join(' · ')}</strong>. Auto-koreksi jawaban yang menunggu kunci sedang dijalankan.`);
-                const autoHasil = await window.koreksiSemuaArsipMenungguKunci(jenisPilihan, semesterFinal, kelasTerdeteksi.map(String));
+                const autoHasil = await window.koreksiSemuaArsipMenungguKunci(jenisPilihan, semesterFinal, kelasDisimpan.map(String));
 
                 const catatan = [];
+                if (kelasKosong.length) catatan.push(`Kelas dilewati karena kosong/tidak memiliki jawaban terbaca (kunci lama dipertahankan): ${[...new Set(kelasKosong)].sort((a,b)=>a-b).join(', ')}`);
+                if (peringatanSemester) catatan.push(peringatanSemester);
                 if (kelasDiLuarSD.length) catatan.push(`Kelas di luar SD (>${6}) diabaikan: ${[...new Set(kelasDiLuarSD)].sort((a,b)=>a-b).join(', ')}`);
                 if (kelasTidakValid.length) catatan.push(`Header kelas tidak terbaca/valid diabaikan: ${kelasTidakValid.join(', ')}`);
                 if (jenisDokumen) catatan.push(`Jenis dokumen terdeteksi: ${jenisDokumen}`);
+                if (docxWarnings.length) catatan.push(`Peringatan ekstraksi Word: ${docxWarnings.slice(0,3).join('; ')}`);
 
-                alert(`✅ Kunci KKG selesai dibaca dan diklasifikasikan.\n\nKelas yang tersimpan: ${kelasTerdeteksi.join(', ')}\n${catatan.length ? '\n'+catatan.join('\n')+'\n' : ''}\nAuto-koreksi: ${autoHasil.sukses} berhasil, ${autoHasil.gagal} masih tertunda.`);
+                const pesan = `✅ Kunci KKG selesai dibaca dan diklasifikasikan.\n\nKelas yang tersimpan: ${kelasDisimpan.join(', ')}\n${catatan.length ? '\n'+catatan.join('\n')+'\n' : ''}\nAuto-koreksi: ${autoHasil.sukses} berhasil, ${autoHasil.gagal} masih tertunda.`;
+                setStatus(pesan.replace(/\n/g, '<br>'));
+                alert(pesan);
             } catch (e) {
                 console.error('Gagal membaca/klasifikasi Kunci KKG:', e);
                 setStatus('❌ Gagal membaca kunci: ' + String(e?.message || e));
