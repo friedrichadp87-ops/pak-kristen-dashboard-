@@ -525,6 +525,39 @@
             return window.getSesiBelajarKelas(semester, kelas).length;
         };
 
+        // --- RETRY TERPUSAT UNTUK REQUEST GEMINI ---
+        // Maksimal 3 percobaan ulang setelah request pertama.
+        // Jeda bertingkat: 2,5 detik, 5 detik, 7,5 detik.
+        window.fetchGeminiWithRetry = async function(url, requestOptions = {}, retryOptions = {}) {
+            const maxRetries = Math.max(0, Math.min(3, Number.isFinite(Number(retryOptions.maxRetries)) ? Math.floor(Number(retryOptions.maxRetries)) : 3));
+            const timeoutMs = Math.max(10000, Number(retryOptions.timeoutMs) || 45000);
+            const retryableStatuses = new Set([429, 500, 502, 503, 504]);
+            const delays = [2500, 5000, 7500];
+
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                const controller = new AbortController();
+                let timer = null;
+                try {
+                    timer = setTimeout(() => controller.abort(), timeoutMs);
+                    const response = await window.fetchGeminiWithRetry(url, {...requestOptions, signal:controller.signal});
+                    if (!retryableStatuses.has(response.status) || attempt >= maxRetries) return response;
+                    try { await response.body?.cancel(); } catch (_) {}
+                    await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+                } catch (error) {
+                    if (attempt >= maxRetries) {
+                        const reason = error?.name === 'AbortError'
+                            ? 'Request Gemini melewati batas waktu ' + Math.round(timeoutMs / 1000) + ' detik.'
+                            : 'Koneksi ke server Gemini gagal: ' + String(error?.message || error);
+                        throw new Error(reason + ' Periksa koneksi internet lalu coba kembali.');
+                    }
+                    await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+                } finally {
+                    if (timer) clearTimeout(timer);
+                }
+            }
+            throw new Error('Request Gemini gagal setelah percobaan ulang.');
+        };
+
         // ================================================================
         // SINKRONISASI KALENDER INDONESIA DENGAN GEMINI + GOOGLE SEARCH
         // ================================================================
@@ -600,7 +633,7 @@ Aturan:
 `;
 
             const url = `https://generativelanguage.googleapis.com/v1beta/models/${window.MODEL_GEMINI_KALENDER}:generateContent`;
-            const response = await fetch(url, {
+            const response = await window.fetchGeminiWithRetry(url, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -1281,7 +1314,7 @@ Aturan:
                     if (options.responseMimeType) generationConfig.responseMimeType = String(options.responseMimeType);
                     if (options.responseSchema && typeof options.responseSchema === 'object') generationConfig.responseSchema = options.responseSchema;
         
-                    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+                    const response = await window.fetchGeminiWithRetry('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
                         method: 'POST',
                         headers: {'Content-Type':'application/json','x-goog-api-key':String(apiKey).trim()},
                         body: JSON.stringify({contents:[{role:'user',parts:apiParts}],generationConfig})
@@ -2051,6 +2084,120 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
             }
         };
 
+        // --- RESET STATE FORM KOREKSI FOTO KETIKA IDENTITAS BERUBAH ---
+        window.scanUploadSedangProses = false;
+        window.resetStateScanJawaban = function(options = {}) {
+            if (window.scanUploadSedangProses) return false;
+            const clearFile = options.clearFile !== false;
+            window.scanSiswaAktif = null;
+            window.scanFotoJawabanTersimpan = [];
+            window.scanArsipJawabanId = null;
+            window.scanArsipJawabanPaths = [];
+            window.scanArsipFingerprintAktif = '';
+            window.scanArsipFingerprintTerarsip = '';
+            window.scanArsipPendingFingerprint = '';
+            window.scanArsipFileMetadataAktif = [];
+            window.scanHasilAktif = null;
+
+            const input = document.getElementById('scanKameraInput');
+            if (clearFile && input) input.value = '';
+            const card = document.getElementById('hasilScanCard');
+            if (card) card.classList.add('d-none');
+            const nilai = document.getElementById('hasilScanNilai');
+            if (nilai) nilai.textContent = '-';
+            const komentar = document.getElementById('hasilScanKomentar');
+            if (komentar) komentar.value = '';
+            const mode = document.getElementById('hasilScanMode');
+            if (mode) { mode.className = 'badge bg-secondary'; mode.textContent = 'Mode: -'; }
+            const saveBtn = document.getElementById('btnSimpanScan');
+            if (saveBtn) { saveBtn.classList.add('d-none'); saveBtn.disabled = false; }
+            const processBtn = document.getElementById('btnProsesScan');
+            if (processBtn && !window.scanUploadSedangProses) {
+                processBtn.disabled = false;
+                processBtn.textContent = '💾 Simpan Jawaban & Arsip';
+            }
+            return true;
+        };
+
+        window.ubahPilihanScanJawaban = function(keepSelectedFile = false) {
+            if (!window.resetStateScanJawaban({clearFile:!keepSelectedFile})) return;
+            window.perbaruiStatusKunciSiswa();
+        };
+
+        // Timeout mencegah UI menunggu selamanya ketika Firebase tidak mendapat koneksi.
+        window._scanDenganBatasWaktu = function(promise, timeoutMs = 45000, pesan = 'Operasi melewati batas waktu.') {
+            let timer = null;
+            return Promise.race([
+                Promise.resolve(promise),
+                new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(pesan)), timeoutMs); })
+            ]).finally(() => { if (timer) clearTimeout(timer); });
+        };
+
+        window._normalisasiMetadataFileScan = function(items) {
+            return (Array.isArray(items) ? items : []).map(item => ({
+                nama_file:String(item?.nama_file || item?.namaFile || item?.name || '').trim().normalize('NFC').toLowerCase(),
+                ukuran_asli:Math.max(0, Number(item?.ukuran_asli ?? item?.size ?? item?.ukuran ?? 0) || 0),
+                mime_type:String(item?.mime_type || item?.mimeType || item?.type || '').trim().toLowerCase()
+            }));
+        };
+
+        window._kunciDaftarFileScan = function(items) {
+            return JSON.stringify(window._normalisasiMetadataFileScan(items).map(x => [x.nama_file, x.ukuran_asli]));
+        };
+
+        window._buatFingerprintArsipScan = function(idSiswa, jenis, semester, metadata) {
+            return JSON.stringify({
+                studentId:String(idSiswa || ''),
+                jenisUjian:String(jenis || '').trim().toLowerCase(),
+                semester:window._normalisasiSemesterUjian(semester || ''),
+                files:window._normalisasiMetadataFileScan(metadata).map(x => [x.nama_file, x.ukuran_asli])
+            });
+        };
+
+        // Periksa arsip siswa ini saja. Arsip versi lama dibaca metadatanya dari RTDB.
+        window._cekDuplikatArsipScan = async function({idSiswa, jenis, semester, fingerprint, fileMetadata}) {
+            const daftarRef = query(collection(db, 'jawaban_ujian'), where('id_siswa', '==', String(idSiswa)));
+            const snap = await window._scanDenganBatasWaktu(
+                getDocs(daftarRef), 30000, 'Pemeriksaan arsip terlalu lama. Periksa koneksi internet.'
+            );
+            const fileKey = window._kunciDaftarFileScan(fileMetadata);
+            const targetSemester = window._normalisasiSemesterUjian(semester || '');
+            const targetJenis = String(jenis || '').toLowerCase();
+
+            for (const docSnap of (snap.docs || [])) {
+                const data = docSnap.data() || {};
+                const matchJenis = String(data.jenis_ujian || '').toLowerCase().match(/\b(pts|pas)\b/);
+                const matchSemester = window._normalisasiSemesterUjian(data.semester_ujian || data.semester || '');
+                if (!matchJenis || matchJenis[1] !== targetJenis || matchSemester !== targetSemester) continue;
+                if (String(data.fingerprint_upload || '') === fingerprint) {
+                    return {id:docSnap.id, data, cocokDengan:'fingerprint'};
+                }
+
+                let metadataLama = Array.isArray(data.file_upload_metadata) ? data.file_upload_metadata : [];
+                if (!metadataLama.length && Array.isArray(data.foto_jawaban_rtdb_paths)) {
+                    const hasilMetadata = [];
+                    for (const path of data.foto_jawaban_rtdb_paths) {
+                        const oldSnap = await window._scanDenganBatasWaktu(
+                            rtdbGet(rtdbRef(rtdb, path)), 15000, 'Metadata arsip lama tidak dapat diperiksa karena koneksi terputus.'
+                        );
+                        const oldFile = oldSnap.exists() ? oldSnap.val() || {} : {};
+                        if (oldFile.nama_file || Number(oldFile.ukuran_asli || 0)) {
+                            hasilMetadata.push({
+                                nama_file:oldFile.nama_file || '',
+                                ukuran_asli:Number(oldFile.ukuran_asli || 0),
+                                mime_type:oldFile.mimeType || ''
+                            });
+                        }
+                    }
+                    metadataLama = hasilMetadata;
+                }
+                if (metadataLama.length && window._kunciDaftarFileScan(metadataLama) === fileKey) {
+                    return {id:docSnap.id, data, cocokDengan:'nama-file-dan-ukuran'};
+                }
+            }
+            return null;
+        };
+
         // Daftar siswa selalu independen dari pemilihan kelas pada database kunci.
         window.siapkanFormScan = function() {
             const selectSiswa = document.getElementById('scanSiswaId');
@@ -2084,13 +2231,7 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
             if (scanSem) scanSem.value = '';
             const kunciSem = document.getElementById('scanKunciSemester');
             if (kunciSem && !kunciSem.value) kunciSem.value = '';
-            const cardHasil = document.getElementById('hasilScanCard');
-            if (cardHasil) cardHasil.classList.add('d-none');
-            window.scanSiswaAktif = null;
-            window.scanFotoJawabanTersimpan = [];
-            window.scanArsipJawabanId = null;
-            window.scanArsipJawabanPaths = [];
-            window.scanHasilAktif = null;
+            window.resetStateScanJawaban({clearFile:true});
             window.perbaruiStatusKunciSiswa();
         };
 
@@ -2275,42 +2416,69 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
         };
 
         window._arsipkanScanMenungguKoreksi = async function({idSiswa, siswa, jenis, semester, alasan, apiKeyTersedia = false}) {
-            if (window.scanArsipJawabanId) return window.scanArsipJawabanId;
+            const fingerprint = String(window.scanArsipFingerprintAktif || '');
+            if (window.scanArsipJawabanId && fingerprint && window.scanArsipFingerprintTerarsip === fingerprint) {
+                return window.scanArsipJawabanId;
+            }
             const items = Array.isArray(window.scanFotoJawabanTersimpan) ? window.scanFotoJawabanTersimpan : [];
             if (!items.length) throw new Error('Tidak ada file lembar jawaban yang dapat diarsipkan.');
 
-            const fotoRTDBPaths = [];
+            if (window.scanArsipPendingFingerprint !== fingerprint) {
+                window.scanArsipPendingFingerprint = fingerprint;
+                window.scanArsipJawabanPaths = [];
+            }
+            const fotoRTDBPaths = Array.isArray(window.scanArsipJawabanPaths) ? [...window.scanArsipJawabanPaths] : [];
+
             for (let i=0;i<items.length;i++) {
+                if (fotoRTDBPaths[i]) continue;
                 const item = items[i];
-                const blob = await fetch(item.dataUrl).then(r=>r.blob());
+                const blob = await window._scanDenganBatasWaktu(
+                    fetch(item.dataUrl).then(r => {
+                        if (!r.ok) throw new Error('File lokal tidak dapat dibaca untuk diarsipkan.');
+                        return r.blob();
+                    }),
+                    30000, 'Persiapan file arsip terlalu lama. Coba kembali.'
+                );
                 const mime = String(item.mimeType || blob.type || 'image/jpeg').toLowerCase();
                 const ext = mime === 'application/pdf' ? 'pdf' : (mime.includes('png') ? 'png' : 'jpg');
                 const namaFile = item.namaFile || `lembar-${i+1}.${ext}`;
                 const file = new File([blob], namaFile, {type:mime});
-                const asset = await window.simpanGambarKeRTDB(file, 'scan', `${idSiswa}_${jenis}`, file.name);
-                fotoRTDBPaths.push(asset.path);
+                const asset = await window._scanDenganBatasWaktu(
+                    window.simpanGambarKeRTDB(file, 'scan', `${idSiswa}_${jenis}`, file.name),
+                    60000,
+                    `Upload arsip file "${namaFile}" belum mendapat konfirmasi Firebase dalam 60 detik. Periksa koneksi lalu tekan tombol lagi.`
+                );
+                fotoRTDBPaths[i] = asset.path;
+                window.scanArsipJawabanPaths = [...fotoRTDBPaths];
             }
 
-            const refArsip = await addDoc(collection(db,'jawaban_ujian'), {
-                id_siswa:idSiswa, nama_siswa:siswa.nama_siswa, kode_unik:siswa.kode_unik, kelas:siswa.kelas,
-                semester:semester, semester_ujian:semester, jenis_ujian:jenis.toUpperCase()+' (Fisik/Upload AI)',
-                nilai_pg:null, nilai_essai:null, nilai_akhir_ujian:null,
-                jumlah_pg:0, jumlah_essai:0, jumlah_soal_terpetakan:0,
-                status_koreksi:'Menunggu Koreksi AI',
-                mode_koreksi_ai:'menunggu-koreksi',
-                kunci_ai_digunakan:null,
-                transkrip_jawaban_ai:'',
-                foto_jawaban_rtdb_paths:fotoRTDBPaths,
-                sumber_jawaban_scan:items.map(x=>String(x.mimeType||'').toLowerCase()==='application/pdf' ? 'pdf' : 'image').join(','),
-                api_key_ai_tersedia:!!apiKeyTersedia,
-                alasan_koreksi_tunda:String(alasan||'Koreksi belum dapat dijalankan saat lembar diterima.'),
-                waktu_kumpul:new Date().toISOString(),
-                detail_jawaban:[]
-            });
+            const fileMetadata = Array.isArray(window.scanArsipFileMetadataAktif) && window.scanArsipFileMetadataAktif.length
+                ? window.scanArsipFileMetadataAktif
+                : items.map(x => ({nama_file:x.namaFile || '', ukuran_asli:0, mime_type:x.mimeType || ''}));
+            const refArsip = await window._scanDenganBatasWaktu(
+                addDoc(collection(db,'jawaban_ujian'), {
+                    id_siswa:idSiswa, nama_siswa:siswa.nama_siswa, kode_unik:siswa.kode_unik, kelas:siswa.kelas,
+                    semester:semester, semester_ujian:semester, jenis_ujian:jenis.toUpperCase()+' (Fisik/Upload AI)',
+                    nilai_pg:null, nilai_essai:null, nilai_akhir_ujian:null,
+                    jumlah_pg:0, jumlah_essai:0, jumlah_soal_terpetakan:0,
+                    status_koreksi:'Menunggu Koreksi AI', mode_koreksi_ai:'menunggu-koreksi', kunci_ai_digunakan:null,
+                    transkrip_jawaban_ai:'', foto_jawaban_rtdb_paths:fotoRTDBPaths,
+                    file_upload_metadata:fileMetadata, fingerprint_upload:fingerprint || null,
+                    sumber_jawaban_scan:items.map(x => String(x.mimeType || '').toLowerCase() === 'application/pdf' ? 'pdf' : 'image').join(','),
+                    api_key_ai_tersedia:!!apiKeyTersedia,
+                    alasan_koreksi_tunda:String(alasan || 'Koreksi belum dapat dijalankan saat lembar diterima.'),
+                    waktu_kumpul:new Date().toISOString(), detail_jawaban:[]
+                }),
+                45000, 'Penyimpanan arsip ke Firestore belum dikonfirmasi dalam 45 detik. Periksa koneksi sebelum mencoba lagi.'
+            );
             window.scanArsipJawabanId = refArsip.id;
             window.scanArsipJawabanPaths = fotoRTDBPaths;
+            window.scanArsipFingerprintTerarsip = fingerprint;
+            window.scanArsipPendingFingerprint = '';
             return refArsip.id;
         };
+
+
 
         window._ambilScanArsipDariRTDB = async function(paths) {
             const daftar = Array.isArray(paths) ? paths.filter(Boolean) : [];
@@ -2699,24 +2867,60 @@ Kembalikan HANYA JSON valid dengan format:
             const jenis = document.getElementById('scanJenisUjian')?.value || 'pts';
             const semester = document.getElementById('scanSemesterUjian')?.value || '';
             const inputFoto = document.getElementById('scanKameraInput');
-            const files = inputFoto?.files;
+            const files = Array.from(inputFoto?.files || []);
             const btn = document.getElementById('btnProsesScan');
             const siswa = window.dataSiswaRekap?.[idSiswa];
 
+            if (window.scanUploadSedangProses) return;
             if (!idSiswa || !siswa) return alert('Pilih siswa terlebih dahulu!');
             if (!semester) return alert('Pilih Semester 1 atau Semester 2 untuk jawaban siswa terlebih dahulu.');
-            if (!files || files.length === 0) return alert('Pilih minimal satu foto atau PDF lembar jawaban siswa!');
-            if (window.scanArsipJawabanId) return alert('Lembar jawaban ini sudah diarsipkan. Silakan lanjutkan dari menu Hasil Ujian.');
+            if (!files.length) return alert('Pilih minimal satu foto atau PDF lembar jawaban siswa!');
 
-            if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Menyimpan & membaca jawaban...'; }
+            const filesValid = files.filter(file => {
+                const mime = String(file?.type || '').toLowerCase();
+                return mime.startsWith('image/') || mime === 'application/pdf' || String(file?.name || '').toLowerCase().endsWith('.pdf');
+            });
+            if (!filesValid.length) return alert('File harus berupa foto JPG/PNG atau PDF.');
+            const fileMetadata = filesValid.map(file => ({
+                nama_file:String(file.name || 'lembar-jawaban').trim(),
+                ukuran_asli:Number(file.size || 0),
+                mime_type:String(file.type || '').toLowerCase()
+            }));
+            const fingerprint = window._buatFingerprintArsipScan(idSiswa, jenis, semester, fileMetadata);
+            const lockControls = [
+                document.getElementById('scanSiswaId'),
+                document.getElementById('scanJenisUjian'),
+                document.getElementById('scanSemesterUjian'),
+                inputFoto
+            ].filter(Boolean);
+            const lockStates = lockControls.map(el => el.disabled);
+
+            window.scanUploadSedangProses = true;
+            if (btn) { btn.disabled = true; btn.textContent = '⏳ Memeriksa & menyimpan jawaban...'; }
+            lockControls.forEach(el => { el.disabled = true; });
+
             try {
+                window.scanArsipFingerprintAktif = fingerprint;
+                window.scanArsipFileMetadataAktif = fileMetadata;
+                const duplikat = await window._cekDuplikatArsipScan({idSiswa, jenis, semester, fingerprint, fileMetadata});
+                if (duplikat) {
+                    window.scanArsipJawabanId = duplikat.id;
+                    window.scanArsipFingerprintTerarsip = fingerprint;
+                    window.scanArsipJawabanPaths = Array.isArray(duplikat.data?.foto_jawaban_rtdb_paths) ? [...duplikat.data.foto_jawaban_rtdb_paths] : [];
+                    window.scanSiswaAktif = idSiswa;
+                    alert(
+                        'Lembar jawaban dengan file dan identitas yang sama sudah pernah diarsipkan untuk siswa ini.\n\n' +
+                        (siswa.nama_siswa || 'Siswa') + ' — ' + jenis.toUpperCase() + ' — ' + semester +
+                        '\nSilakan lanjutkan prosesnya dari menu Hasil Ujian.'
+                    );
+                    return;
+                }
+
                 const items = [];
-                for (let i=0;i<files.length;i++) {
-                    const file = files[i];
+                for (let i=0;i<filesValid.length;i++) {
+                    const file = filesValid[i];
                     const mime = String(file?.type || '').toLowerCase();
-                    const isImage = mime.startsWith('image/');
                     const isPdf = mime === 'application/pdf' || String(file?.name || '').toLowerCase().endsWith('.pdf');
-                    if (!isImage && !isPdf) continue;
                     items.push({
                         dataUrl:await window._readImageAsDataUrl(file),
                         mimeType:isPdf ? 'application/pdf' : (mime || 'image/jpeg'),
@@ -2725,94 +2929,106 @@ Kembalikan HANYA JSON valid dengan format:
                     });
                 }
                 if (!items.length) throw new Error('Tidak ada foto atau PDF jawaban yang valid.');
+                window.scanFotoJawabanTersimpan = items.map(x => ({...x}));
 
-                window.scanFotoJawabanTersimpan = items.map(x=>({...x}));
                 const refId = await window._arsipkanScanMenungguKoreksi({
                     idSiswa, siswa, jenis, semester,
                     alasan:'Lembar jawaban diterima. Sistem akan membaca soal + jawaban tanpa nilai terlebih dahulu, lalu menilai otomatis setelah kunci guru tersedia.',
                     apiKeyTersedia:false
                 });
-                window.scanArsipJawabanId = refId;
-
                 const dataArsip = {
-                    id:refId,
-                    id_siswa:idSiswa,
-                    nama_siswa:siswa.nama_siswa,
-                    kode_unik:siswa.kode_unik,
-                    kelas:siswa.kelas,
-                    semester,
-                    semester_ujian:semester,
+                    id:refId, id_siswa:idSiswa, nama_siswa:siswa.nama_siswa, kode_unik:siswa.kode_unik,
+                    kelas:siswa.kelas, semester, semester_ujian:semester,
                     jenis_ujian:jenis.toUpperCase()+' (Fisik/Upload AI)',
                     foto_jawaban_rtdb_paths:window.scanArsipJawabanPaths || [],
-                    detail_jawaban:[],
-                    transkrip_jawaban_ai:'',
-                    mode_koreksi_ai:'menunggu-koreksi',
-                    status_koreksi:'Menunggu Koreksi AI'
+                    detail_jawaban:[], transkrip_jawaban_ai:'',
+                    mode_koreksi_ai:'menunggu-koreksi', status_koreksi:'Menunggu Koreksi AI'
                 };
 
-                window.scanSiswaAktif=idSiswa;
-                window.scanHasilAktif={
+                window.scanSiswaAktif = idSiswa;
+                window.scanHasilAktif = {
                     nilai:'-',
                     komentar:'⏳ Lembar jawaban diterima. Sistem sedang membaca soal dan jawaban siswa tanpa memberikan nilai terlebih dahulu.',
-                    jenis,
-                    kelas:String(siswa.kelas||'').replace(/\D/g,''),
-                    semester,
-                    mode:'menunggu-koreksi',
-                    kunciYangDigunakan:'',
-                    transkrip_jawaban:'',
-                    detail_jawaban:[],
-                    foto_jawaban:items,
-                    sumberJawaban:items.map(x=>x.mimeType==='application/pdf'?'pdf':'image').join(','),
+                    jenis, kelas:String(siswa.kelas || '').replace(/\D/g,''), semester, mode:'menunggu-koreksi',
+                    kunciYangDigunakan:'', transkrip_jawaban:'', detail_jawaban:[], foto_jawaban:items,
+                    sumberJawaban:items.map(x => x.mimeType === 'application/pdf' ? 'pdf' : 'image').join(','),
                     diperbaruiPada:new Date().toISOString()
                 };
 
-                let previewBerhasil=false;
+                let previewBerhasil = false;
                 try {
-                    const preview = await window._bacaArsipScanTanpaKunci({...dataArsip}, {localItems:items, force:true});
+                    const preview = await window._scanDenganBatasWaktu(
+                        window._bacaArsipScanTanpaKunci({...dataArsip}, {localItems:items, force:true}),
+                        180000,
+                        'Arsip sudah tersimpan, tetapi pembacaan awal AI melewati batas waktu. Lanjutkan dari menu Hasil Ujian.'
+                    );
                     const detail = preview.detail || [];
                     window.scanHasilAktif.detail_jawaban = detail;
                     window.scanHasilAktif.transkrip_jawaban = window._buatTranskripPreviewFisik(detail);
                     window.scanHasilAktif.komentar = '✅ Soal dan jawaban siswa sudah dibaca. Nilai belum ditentukan karena menunggu kunci guru.';
-                    previewBerhasil=true;
-                    dataArsip.detail_jawaban=detail;
-                    dataArsip.transkrip_jawaban_ai=window.scanHasilAktif.transkrip_jawaban;
+                    previewBerhasil = true;
+                    dataArsip.detail_jawaban = detail;
+                    dataArsip.transkrip_jawaban_ai = window.scanHasilAktif.transkrip_jawaban;
                 } catch(previewErr) {
-                    console.warn('Pembacaan awal tanpa kunci belum berhasil:',previewErr);
-                    await updateDoc(doc(db,'jawaban_ujian',refId),{
-                        alasan_koreksi_tunda:`Lembar diterima, tetapi pembacaan awal belum selesai: ${previewErr?.message || previewErr}`
-                    });
-                    window.scanHasilAktif.komentar = '✅ Lembar jawaban sudah diterima dan diarsipkan. Pembacaan soal/jawaban awal belum selesai; proses dapat dilanjutkan dari Hasil Ujian saat API Key dan Bank Soal tersedia.';
+                    console.warn('Pembacaan awal tanpa kunci belum berhasil:', previewErr);
+                    try {
+                        await window._scanDenganBatasWaktu(
+                            updateDoc(doc(db,'jawaban_ujian',refId), {
+                                alasan_koreksi_tunda:'Lembar sudah diarsipkan, tetapi pembacaan awal belum selesai: ' + String(previewErr?.message || previewErr)
+                            }),
+                            15000, 'Pembaruan status preview belum terkonfirmasi.'
+                        );
+                    } catch(updatePreviewErr) {
+                        console.warn('Status arsip berhasil dibuat, tetapi catatan preview belum diperbarui:', updatePreviewErr);
+                    }
+                    window.scanHasilAktif.komentar = '✅ Lembar jawaban sudah diterima dan diarsipkan. Pembacaan awal belum selesai; lanjutkan dari menu Hasil Ujian setelah koneksi dan layanan AI tersedia.';
                 }
 
-                const hasilCard=document.getElementById('hasilScanCard'); if(hasilCard) hasilCard.classList.remove('d-none');
-                const nilaiEl=document.getElementById('hasilScanNilai'); if(nilaiEl) nilaiEl.innerText='-';
-                const komentarEl=document.getElementById('hasilScanKomentar'); if(komentarEl) komentarEl.value=window.scanHasilAktif.komentar;
-                const modeEl=document.getElementById('hasilScanMode'); if(modeEl){modeEl.className='badge bg-warning text-dark';modeEl.textContent=previewBerhasil?'Status: Soal + Jawaban Sudah Dibaca — Menunggu Kunci':'Status: Diterima — Menunggu Pembacaan';}
-                const saveBtn=document.getElementById('btnSimpanScan'); if(saveBtn) saveBtn.classList.add('d-none');
+                const hasilCard = document.getElementById('hasilScanCard');
+                if (hasilCard) hasilCard.classList.remove('d-none');
+                const nilaiEl = document.getElementById('hasilScanNilai');
+                if (nilaiEl) nilaiEl.textContent = '-';
+                const komentarEl = document.getElementById('hasilScanKomentar');
+                if (komentarEl) komentarEl.value = window.scanHasilAktif.komentar;
+                const modeEl = document.getElementById('hasilScanMode');
+                if (modeEl) {
+                    modeEl.className = 'badge bg-warning text-dark';
+                    modeEl.textContent = previewBerhasil ? 'Status: Soal + Jawaban Sudah Dibaca — Menunggu Kunci' : 'Status: Diterima — Menunggu Pembacaan';
+                }
+                const saveBtn = document.getElementById('btnSimpanScan');
+                if (saveBtn) saveBtn.classList.add('d-none');
 
-                alert(`✅ Jawaban siswa berhasil diterima dan diarsipkan.\\n\\n${siswa.nama_siswa || 'Siswa'} — Kelas ${siswa.kelas || '-'}\\nJenis: ${jenis.toUpperCase()}\\n\\n${previewBerhasil ? 'Soal dan jawaban siswa sudah dibaca dan dapat dilihat di Hasil Ujian. Nilai belum ditentukan sampai kunci guru tersedia.' : 'Lembar sudah aman tersimpan. Pembacaan awal akan dilanjutkan dari Hasil Ujian ketika prasyarat tersedia.'}`);
-                await window.muatDataSiswa();
-            } catch (e) {
-                console.error('Gagal menyimpan jawaban siswa:',e);
-                // Jika tahap persiapan sudah memiliki items tetapi arsip utama gagal, buat arsip darurat agar data tidak hilang.
+                alert(
+                    '✅ Jawaban siswa berhasil diterima dan diarsipkan.\n\n' +
+                    (siswa.nama_siswa || 'Siswa') + ' — Kelas ' + (siswa.kelas || '-') +
+                    '\nJenis: ' + jenis.toUpperCase() +
+                    '\n\n' + (previewBerhasil
+                        ? 'Soal dan jawaban siswa sudah dibaca. Nilai belum ditentukan sampai kunci guru tersedia.'
+                        : 'Arsip sudah tersimpan. Pembacaan awal dapat dilanjutkan dari menu Hasil Ujian.')
+                );
                 try {
-                    if (!window.scanArsipJawabanId && Array.isArray(window.scanFotoJawabanTersimpan) && window.scanFotoJawabanTersimpan.length) {
-                        const sid=document.getElementById('scanSiswaId')?.value || '';
-                        const sm=window.dataSiswaRekap?.[sid];
-                        if (sid && sm) await window._arsipkanScanMenungguKoreksi({
-                            idSiswa:sid,siswa:sm,jenis,semester,
-                            alasan:`Penyimpanan utama gagal: ${e?.message || e}`,
-                            apiKeyTersedia:false
-                        });
-                        alert('✅ Lembar jawaban tetap DITERIMA dan diupayakan untuk DIARSIPKAN. Koreksi dapat dilanjutkan dari Hasil Ujian.');
-                        return;
-                    }
-                } catch(archiveError){ console.error('Gagal arsip darurat:',archiveError); }
-                alert('Gagal menyimpan jawaban siswa: '+(e.message||e));
+                    await window._scanDenganBatasWaktu(window.muatDataSiswa(), 20000, 'Pembaruan daftar siswa melewati batas waktu.');
+                } catch(refreshError) {
+                    console.warn('Arsip berhasil, tetapi daftar siswa belum dapat dimuat ulang:', refreshError);
+                }
+            } catch (error) {
+                console.error('Gagal menyimpan jawaban siswa:', error);
+                const sudahTerarsip = Boolean(window.scanArsipJawabanId && window.scanArsipFingerprintTerarsip === fingerprint);
+                alert(
+                    (sudahTerarsip ? '⚠️ Lembar jawaban sudah tersimpan di arsip, tetapi tahap lanjutan gagal: ' : '❌ Gagal menyimpan lembar jawaban: ') +
+                    String(error?.message || error || 'Kesalahan tidak diketahui.') +
+                    (sudahTerarsip
+                        ? '\n\nPeriksa menu Hasil Ujian sebelum mengunggah ulang.'
+                        : '\n\nFile yang dipilih tetap dipertahankan. Periksa koneksi internet lalu tekan tombol lagi.')
+                );
             } finally {
-                if(btn){btn.disabled=false;btn.innerHTML='💾 Simpan Jawaban & Arsip';}
+                window.scanUploadSedangProses = false;
+                lockControls.forEach((el, index) => { el.disabled = lockStates[index]; });
+                if (btn) { btn.disabled = false; btn.textContent = '💾 Simpan Jawaban & Arsip'; }
             }
         };
+
+
 
         window.prosesKoreksiKameraAI = async function(options = {}) {
             const forceKunci = Boolean(options.forceKunci);
