@@ -1130,21 +1130,21 @@
                         <p class="small text-muted">Lembar jawaban diterima dan diarsipkan terlebih dahulu. Sistem membaca <strong>soal + jawaban siswa tanpa nilai</strong>, lalu melakukan koreksi otomatis setelah kunci guru tersedia.</p>
 
                         <label class="form-label small fw-bold mt-1">Pilih Siswa</label>
-                        <select id="scanSiswaId" class="form-select border-primary mb-3" onchange="window.perbaruiStatusKunciSiswa()">
+                        <select id="scanSiswaId" class="form-select border-primary mb-3" onchange="window.ubahPilihanScanJawaban()">
                             <option value="">-- Memuat Data Siswa --</option>
                         </select>
 
                         <div class="row g-2 mb-3">
                             <div class="col-md-4">
                                 <label class="form-label small fw-bold">Jenis Ujian</label>
-                                <select id="scanJenisUjian" class="form-select border-primary" onchange="window.perbaruiStatusKunciSiswa()">
+                                <select id="scanJenisUjian" class="form-select border-primary" onchange="window.ubahPilihanScanJawaban()">
                                     <option value="pts">Nilai PTS</option>
                                     <option value="pas">Nilai PAS</option>
                                 </select>
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label small fw-bold">Semester Jawaban</label>
-                                <select id="scanSemesterUjian" class="form-select border-primary" onchange="window.perbaruiStatusKunciSiswa()">
+                                <select id="scanSemesterUjian" class="form-select border-primary" onchange="window.ubahPilihanScanJawaban()">
                                     <option value="">-- Pilih Semester --</option>
                                     <option value="Semester 1">Semester 1</option>
                                     <option value="Semester 2">Semester 2</option>
@@ -1159,7 +1159,7 @@
 
                         <label class="form-label small fw-bold">Upload Lembar Jawaban Siswa</label>
                         <div class="alert alert-warning small py-2 mb-2">Gunakan foto JPG/PNG yang jelas atau <strong>PDF hasil scan dokumen</strong>. Untuk hasil tulisan yang lebih rapi, PDF dari aplikasi scan dokumen sangat disarankan.</div>
-                        <input type="file" id="scanKameraInput" accept="image/*,.pdf,application/pdf" multiple class="form-control form-control-lg border-primary mb-2">
+                        <input type="file" id="scanKameraInput" accept="image/*,.pdf,application/pdf" multiple class="form-control form-control-lg border-primary mb-2" onchange="window.ubahPilihanScanJawaban(true)">
                         <small class="text-muted d-block mb-3">Boleh memilih beberapa foto halaman atau PDF multi-halaman. Urutkan file sesuai urutan halaman soal. PDF akan dipertahankan sebagai PDF saat diarsipkan.</small>
 
                         <button id="btnProsesScan" class="btn btn-success fw-bold w-100 py-3 mt-auto shadow-sm" onclick="window.simpanJawabanScanKeDatabase()">💾 Simpan Jawaban & Arsip</button>
