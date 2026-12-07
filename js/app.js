@@ -548,7 +548,9 @@
                         const reason = error?.name === 'AbortError'
                             ? 'Request Gemini melewati batas waktu ' + Math.round(timeoutMs / 1000) + ' detik.'
                             : 'Koneksi ke server Gemini gagal: ' + String(error?.message || error);
-                        throw new Error(reason + ' Periksa koneksi internet lalu coba kembali.');
+                        const retryError = new Error(reason + ' Periksa koneksi internet lalu coba kembali.');
+                        retryError.code = 'GEMINI_NETWORK';
+                        throw retryError;
                     }
                     await new Promise(resolve => setTimeout(resolve, delays[attempt]));
                 } finally {
@@ -1345,7 +1347,7 @@ Aturan:
                     const reasonText = finishReason ? ' (finishReason: ' + finishReason + ')' : '';
                     lastError = new Error((result && result.error && result.error.message) || ('Gemini gagal (HTTP ' + response.status + ')' + reasonText + '.'));
                 } catch (e) {
-                    if (e && e.code === 'MAX_TOKENS') throw e;
+                    if (e && (e.code === 'MAX_TOKENS' || e.code === 'GEMINI_NETWORK')) throw e;
                     lastError = e;
                     console.error('Gemini multimodal error:', e);
                 }
