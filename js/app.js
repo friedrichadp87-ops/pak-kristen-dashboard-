@@ -1794,6 +1794,45 @@ Jawab HANYA JSON valid dengan tiga properti string persis seperti berikut: {"nam
             }
         };
 
+        // Ekstrak .docx melalui Mammoth di browser dan pertahankan struktur tabel.
+        // Isi setiap sel tabel dipisahkan dengan || agar pasangan kolom No/KJ tetap terbaca AI.
+        window._ekstrakTeksDocxKunci = async function(file) {
+            if (!window.mammoth || typeof window.mammoth.convertToHtml !== 'function') {
+                throw new Error('Library Mammoth belum berhasil dimuat. Muat ulang halaman lalu coba kembali.');
+            }
+            if (!file || typeof file.arrayBuffer !== 'function') throw new Error('File Word tidak dapat dibaca oleh browser ini.');
+            const hasil = await window.mammoth.convertToHtml({arrayBuffer:await file.arrayBuffer()}, {includeEmbeddedStyleMap:false, externalFileAccess:false});
+            const docHtml = new DOMParser().parseFromString(String(hasil.value || ''), 'text/html');
+            const baris = [];
+            const teksRingkas = node => String(node?.textContent || '').replace(/\u00a0/g,' ').replace(/[\t\r\n]+/g,' ').replace(/\s{2,}/g,' ').trim();
+            const kunjungi = node => {
+                if (!node || node.nodeType !== 1) return;
+                const tag = String(node.tagName || '').toUpperCase();
+                if (tag === 'TABLE') {
+                    const rows = Array.from(node.rows || []);
+                    if (rows.length) {
+                        baris.push('[TABEL MULAI]');
+                        rows.forEach((row,index) => {
+                            const cells = Array.from(row.cells || []).map(teksRingkas);
+                            if (cells.some(Boolean)) baris.push('BARIS ' + (index + 1) + ': ' + cells.join('  ||  '));
+                        });
+                        baris.push('[TABEL SELESAI]');
+                    }
+                    return;
+                }
+                if (/^(P|H1|H2|H3|H4|H5|H6|LI)$/.test(tag)) {
+                    const teks = teksRingkas(node);
+                    if (teks) baris.push(teks);
+                    return;
+                }
+                Array.from(node.children || []).forEach(kunjungi);
+            };
+            Array.from(docHtml.body.children || []).forEach(kunjungi);
+            const text = baris.join('\n').replace(/\n{3,}/g,'\n\n').trim();
+            if (text.length < 20) throw new Error('Teks dari file Word terlalu sedikit atau kosong. Periksa isi dokumen dan pastikan kunci bukan gambar hasil scan di dalam Word.');
+            if (text.length > 150000) throw new Error('Isi dokumen Word terlalu panjang (' + text.length.toLocaleString('id-ID') + ' karakter). Pecah dokumen menjadi beberapa file yang lebih kecil.');
+            return {text, messages:Array.isArray(hasil.messages) ? hasil.messages : []};
+        };
         // Membaca dokumen Kunci Jawaban KKG SD (kelas 1-6) secara otomatis.
         // Format yang didukung: satu PDF berisi beberapa halaman/kelas, misalnya
         // "KUNCI JAWABAN SOAL ASTS SEMESTER GANJIL - KELAS I" sampai KELAS VI.
@@ -1806,29 +1845,41 @@ Jawab HANYA JSON valid dengan tiga properti string persis seperti berikut: {"nam
             const status = document.getElementById('statusBacaKunci');
             const textarea = document.getElementById('scanKunciJawaban');
 
-            if (!file) return alert('Pilih satu foto/PDF kunci jawaban terlebih dahulu!');
-            // Semester boleh dibiarkan kosong: sistem akan mencoba mendeteksi Semester Ganjil/Genap dari dokumen KKG.
+            if (!file) return alert('Pilih satu foto, PDF, atau DOCX kunci jawaban terlebih dahulu!');
+            // Dropdown semester menjadi sumber penyimpanan utama; deteksi dokumen hanya fallback jika kosong.
 
             const setStatus = (html) => { if (status) status.innerHTML = html; };
-            const extPdf = String(file.name || '').toLowerCase().endsWith('.pdf');
+            const namaFileLower = String(file.name || '').toLowerCase();
             const mime = String(file.type || '').toLowerCase();
-            const isPdf = mime === 'application/pdf' || extPdf;
-            if (!isPdf && !mime.startsWith('image/')) {
-                return alert('Format kunci tidak didukung. Gunakan PDF atau gambar.');
-            }
+            const isDocx = namaFileLower.endsWith('.docx') || mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+            const isPdf = mime === 'application/pdf' || namaFileLower.endsWith('.pdf');
+            const isImage = mime.startsWith('image/');
+            if (!isDocx && !isPdf && !isImage) return alert('Format kunci tidak didukung. Gunakan DOCX, PDF, atau gambar.');
+            if (isDocx && !window.mammoth) return alert('Library pembaca Word belum dimuat. Periksa koneksi internet, muat ulang halaman, lalu coba kembali.');
 
-            setStatus('⏳ AI sedang membaca seluruh dokumen dan mengklasifikasikan Kunci KKG berdasarkan Kelas 1-6...');
+            setStatus(isDocx
+                ? '⏳ Sedang mengekstrak tabel dan teks Word, lalu mengklasifikasikan kunci Kelas 1-6...'
+                : '⏳ AI sedang membaca seluruh dokumen dan mengklasifikasikan Kunci KKG berdasarkan Kelas 1-6...');
             try {
                 const keySnap = await getDoc(doc(db, 'pengaturan', 'api_key_ai'));
                 const apiKey = keySnap.exists() ? String(keySnap.data().key || '').trim() : '';
                 if (!apiKey) throw new Error('API Key Gemini belum disimpan.');
 
-                const dataUrl = await new Promise((resolve, reject) => {
-                    const r = new FileReader();
-                    r.onload = () => resolve(String(r.result));
-                    r.onerror = () => reject(new Error('Gagal membaca file kunci jawaban.'));
-                    r.readAsDataURL(file);
-                });
+                let dataUrl = '';
+                let docxText = '';
+                let docxWarnings = [];
+                if (isDocx) {
+                    const hasilDocx = await window._ekstrakTeksDocxKunci(file);
+                    docxText = hasilDocx.text;
+                    docxWarnings = hasilDocx.messages.filter(item => item && item.message).map(item => String(item.message));
+                } else {
+                    dataUrl = await new Promise((resolve, reject) => {
+                        const r = new FileReader();
+                        r.onload = () => resolve(String(r.result));
+                        r.onerror = () => reject(new Error('Gagal membaca file kunci jawaban.'));
+                        r.readAsDataURL(file);
+                    });
+                }
 
                 const semesterLabel = semesterPilihan || 'BELUM DIPILIH - DETEKSI OTOMATIS DARI DOKUMEN';
                 const prompt = `Anda adalah parser dokumen Kunci Jawaban resmi untuk sistem ujian Pendidikan Agama Kristen sekolah.
@@ -1888,18 +1939,19 @@ FORMAT JSON WAJIB:
 
 Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau kelas yang tidak terbaca.`;
 
-                const arrGambar = [{
+                const promptFinal = isDocx
+                    ? prompt + '\n\nTEKS DOKUMEN WORD HASIL EKSTRAKSI MAMMOTH (PERTAHANKAN PEMISAH || ANTAR-KOLOM TABEL):\n' + docxText
+                    : prompt;
+                const arrGambar = isDocx ? [] : [{
                     dataUrl,
                     mimeType: isPdf ? 'application/pdf' : (mime || 'image/jpeg'),
                     namaFile: file.name || 'kunci-jawaban'
                 }];
 
-                const hasilAI = String(await window.panggilAIGeminiDenganGambar(
-                    prompt,
-                    apiKey,
-                    arrGambar,
-                    {maxOutputTokens: 16000, temperature: 0.05}
-                ) || '').trim();
+                const hasilAI = String(isDocx
+                    ? await window.panggilAIGemini(promptFinal, apiKey, {maxOutputTokens:16000})
+                    : await window.panggilAIGeminiDenganGambar(promptFinal, apiKey, arrGambar, {maxOutputTokens:16000, temperature:0.05})
+                || '').trim();
 
                 const cleaned = hasilAI
                     .replace(/^```(?:json)?\s*/i, '')
