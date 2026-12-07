@@ -2415,6 +2415,28 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
             return terpetakan.sort((a,b) => a._nomorKoreksi - b._nomorKoreksi || a._urutBank - b._urutBank);
         };
 
+        window._idDokumenArsipScan = async function(fingerprint) {
+            const source = String(fingerprint || '');
+            if (!source) return doc(collection(db, 'jawaban_ujian')).id;
+            try {
+                if (window.crypto?.subtle && typeof TextEncoder !== 'undefined') {
+                    const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+                    const hash = Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, '0')).join('');
+                    return 'scan_' + hash;
+                }
+            } catch (error) {
+                console.warn('SHA-256 fingerprint arsip tidak tersedia, memakai hash lokal:', error);
+            }
+            // Fallback deterministik untuk browser yang tidak menyediakan Web Crypto.
+            let h1 = 2166136261, h2 = 2246822519;
+            for (let i = 0; i < source.length; i++) {
+                const code = source.charCodeAt(i);
+                h1 = Math.imul(h1 ^ code, 16777619);
+                h2 = Math.imul(h2 ^ code, 3266489917);
+            }
+            return 'scan_' + (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+        };
+
         window._arsipkanScanMenungguKoreksi = async function({idSiswa, siswa, jenis, semester, alasan, apiKeyTersedia = false}) {
             const fingerprint = String(window.scanArsipFingerprintAktif || '');
             if (window.scanArsipJawabanId && fingerprint && window.scanArsipFingerprintTerarsip === fingerprint) {
@@ -2455,8 +2477,9 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
             const fileMetadata = Array.isArray(window.scanArsipFileMetadataAktif) && window.scanArsipFileMetadataAktif.length
                 ? window.scanArsipFileMetadataAktif
                 : items.map(x => ({nama_file:x.namaFile || '', ukuran_asli:0, mime_type:x.mimeType || ''}));
-            const refArsip = await window._scanDenganBatasWaktu(
-                addDoc(collection(db,'jawaban_ujian'), {
+            const archiveId = await window._idDokumenArsipScan(fingerprint);
+            await window._scanDenganBatasWaktu(
+                setDoc(doc(db, 'jawaban_ujian', archiveId), {
                     id_siswa:idSiswa, nama_siswa:siswa.nama_siswa, kode_unik:siswa.kode_unik, kelas:siswa.kelas,
                     semester:semester, semester_ujian:semester, jenis_ujian:jenis.toUpperCase()+' (Fisik/Upload AI)',
                     nilai_pg:null, nilai_essai:null, nilai_akhir_ujian:null,
@@ -2471,7 +2494,7 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
                 }),
                 45000, 'Penyimpanan arsip ke Firestore belum dikonfirmasi dalam 45 detik. Periksa koneksi sebelum mencoba lagi.'
             );
-            window.scanArsipJawabanId = refArsip.id;
+            window.scanArsipJawabanId = archiveId;
             window.scanArsipJawabanPaths = fotoRTDBPaths;
             window.scanArsipFingerprintTerarsip = fingerprint;
             window.scanArsipPendingFingerprint = '';
