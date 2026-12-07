@@ -1951,7 +1951,7 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
                 }];
 
                 const hasilAI = String(isDocx
-                    ? await window.panggilAIGemini(promptFinal, apiKey, {maxOutputTokens:16000})
+                    ? await window.panggilAIGemini(promptFinal, apiKey, {maxOutputTokens:16000, temperature:0.05, responseMimeType:'application/json'})
                     : await window.panggilAIGeminiDenganGambar(promptFinal, apiKey, arrGambar, {maxOutputTokens:16000, temperature:0.05})
                 || '').trim();
 
@@ -3384,6 +3384,10 @@ Kembalikan HANYA JSON valid dengan format:
             const maxOutputTokens = Number.isFinite(requestedMaxTokens)
                 ? Math.max(512, Math.min(16384, Math.round(requestedMaxTokens)))
                 : 4096;
+            const generationConfig = {maxOutputTokens};
+            if (Number.isFinite(Number(options?.temperature))) generationConfig.temperature = Number(options.temperature);
+            if (options?.responseMimeType) generationConfig.responseMimeType = String(options.responseMimeType);
+            if (options?.responseSchema && typeof options.responseSchema === 'object') generationConfig.responseSchema = options.responseSchema;
 
             const modelsToTry = [
                 'gemini-3.7-flash',
@@ -3420,9 +3424,7 @@ Kembalikan HANYA JSON valid dengan format:
                                 role: 'user',
                                 parts: [{ text: promptText }]
                             }],
-                            generationConfig: {
-                                maxOutputTokens
-                            }
+                            generationConfig
                         })
                     });
                 } catch (networkError) {
