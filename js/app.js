@@ -1804,7 +1804,16 @@ Jawab HANYA JSON valid dengan tiga properti string persis seperti berikut: {"nam
             const hasil = await window.mammoth.convertToHtml({arrayBuffer:await file.arrayBuffer()}, {includeEmbeddedStyleMap:false, externalFileAccess:false});
             const docHtml = new DOMParser().parseFromString(String(hasil.value || ''), 'text/html');
             const baris = [];
-            const teksRingkas = node => String(node?.textContent || '').replace(/\u00a0/g,' ').replace(/[\t\r\n]+/g,' ').replace(/\s{2,}/g,' ').trim();
+            const teksDariNode = node => {
+                if (!node) return '';
+                if (node.nodeType === 3) return String(node.nodeValue || '');
+                if (node.nodeType !== 1) return '';
+                const tag = String(node.tagName || '').toUpperCase();
+                if (tag === 'BR') return ' ';
+                const isi = Array.from(node.childNodes || []).map(teksDariNode).join('');
+                return /^(P|DIV|LI|H1|H2|H3|H4|H5|H6)$/.test(tag) ? isi + ' ' : isi;
+            };
+            const teksRingkas = node => teksDariNode(node).replace(/\u00a0/g,' ').replace(/[\t\r\n]+/g,' ').replace(/\s{2,}/g,' ').trim();
             const kunjungi = node => {
                 if (!node || node.nodeType !== 1) return;
                 const tag = String(node.tagName || '').toUpperCase();
