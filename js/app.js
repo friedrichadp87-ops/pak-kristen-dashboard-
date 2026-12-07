@@ -2113,13 +2113,17 @@ Hanya masukkan kelas yang benar-benar ditemukan. Jangan menambahkan nomor atau k
                     updatePayload[`${field}_jenis_dokumen`] = jenisDokumen || 'KKG';
                     updatePayload[`${field}_semester_terdeteksi`] = semesterTerdeteksi || semesterFinal;
                     updatePayload[`${field}_kunci_per_nomor`] = kunciPerNomor;
-                    updatePayload[`${field}_bagian_terstruktur`] = bagian.reduce((obj,b) => {
+                    const bagianTerstruktur = bagian.reduce((obj,b) => {
                         const nama = String(b?.nama || 'Bagian Soal').trim();
-                        const items = Array.isArray(b?.items) ? [...b.items] : [];
-                        items.sort((x,y) => (Number(x?.nomor) || 0) - (Number(y?.nomor) || 0));
-                        obj[nama] = items;
+                        const items = Array.isArray(b?.items) ? b.items : [];
+                        if (!Array.isArray(obj[nama])) obj[nama] = [];
+                        obj[nama].push(...items);
                         return obj;
                     }, {});
+                    Object.values(bagianTerstruktur).forEach(items => {
+                        items.sort((x,y) => (Number(x?.nomor) || 0) - (Number(y?.nomor) || 0));
+                    });
+                    updatePayload[`${field}_bagian_terstruktur`] = bagianTerstruktur;
 
                     kelasDisimpan.push(kelas);
                     preview.push(`Kelas ${kelas}: ${Object.keys(kunciPerNomor).length} nomor`);
