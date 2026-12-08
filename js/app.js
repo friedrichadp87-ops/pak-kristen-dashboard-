@@ -1,5 +1,5 @@
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-        import { getFirestore, collection, getDocs, doc, updateDoc, addDoc, deleteDoc, deleteField, query, where, setDoc, getDoc, runTransaction, writeBatch } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+        import { getFirestore, collection, getDocs, doc, updateDoc as firebaseUpdateDoc, addDoc as firebaseAddDoc, deleteDoc as firebaseDeleteDoc, deleteField, query, where, setDoc as firebaseSetDoc, getDoc, runTransaction as firebaseRunTransaction, writeBatch as firebaseWriteBatch } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
         import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
         import { getDatabase, ref as rtdbRef, set as rtdbSet, get as rtdbGet, remove as rtdbRemove } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
 
@@ -20,6 +20,248 @@
         const db = getFirestore(app);
         const auth = getAuth(app);
         const rtdb = getDatabase(app);
+        
+        // --- LAPISAN KEAMANAN TULIS FIRESTORE ---
+        // Semua setDoc/addDoc/updateDoc, writeBatch, dan runTransaction melewati
+        // sanitasi yang sama agar undefined/NaN dan gambar Base64 besar tidak
+        // menyebabkan penolakan payload Firestore (HTTP 400).
+        const FIRESTORE_MAX_INLINE_IMAGE_BYTES = 900 * 1024;
+        const FIRESTORE_OMIT_VALUE = Symbol('FIRESTORE_OMIT_VALUE');
+        const FIRESTORE_IMAGE_FIELD_PATTERN = /(image|gambar|foto|photo|scan|bukti|media|lampiran|attachment|base64|dataurl|thumbnail|preview)/i;
+
+        function isFirestorePlainObject(value) {
+            if (!value || typeof value !== 'object') return false;
+            const prototype = Object.getPrototypeOf(value);
+            return prototype === Object.prototype || prototype === null;
+        }
+
+        function isLargeInlineImage(value, key, imageContext) {
+            if (typeof value !== 'string' || value.length < FIRESTORE_MAX_INLINE_IMAGE_BYTES) return false;
+            const trimmed = value.trim();
+            const dataUrlMatch = trimmed.match(/^data:image\/[a-z0-9.+-]+;base64,([\s\S]+)$/i);
+            const base64Body = dataUrlMatch ? dataUrlMatch[1].replace(/\s/g, '') : trimmed.replace(/\s/g, '');
+            const fieldLooksLikeImage = imageContext || FIRESTORE_IMAGE_FIELD_PATTERN.test(String(key || ''));
+            if (!dataUrlMatch && !fieldLooksLikeImage) return false;
+            if (!/^[A-Za-z0-9+/_=-]+$/.test(base64Body)) return false;
+            return Math.floor(base64Body.length * 3 / 4) > FIRESTORE_MAX_INLINE_IMAGE_BYTES;
+        }
+
+        function sanitizeFirestoreValue(value, key, stats, imageContext, depth, seen) {
+            if (depth > 80) throw new Error('Struktur data terlalu dalam untuk disimpan ke Firestore.');
+            if (value === undefined) {
+                stats.undefinedOmitted++;
+                return FIRESTORE_OMIT_VALUE;
+            }
+            if (typeof value === 'number') {
+                if (!Number.isFinite(value)) {
+                    stats.invalidNumbers++;
+                    return 0;
+                }
+                return value;
+            }
+            if (typeof value === 'string') {
+                if (isLargeInlineImage(value, key, imageContext)) {
+                    stats.largeImagesOmitted++;
+                    return FIRESTORE_OMIT_VALUE;
+                }
+                return value;
+            }
+            if (typeof value === 'function' || typeof value === 'symbol') {
+                stats.unsupportedOmitted++;
+                return FIRESTORE_OMIT_VALUE;
+            }
+            if (value === null || typeof value !== 'object') return value;
+
+            // Pertahankan tipe khusus Firebase seperti Timestamp, FieldValue
+            // (deleteField), DocumentReference, GeoPoint, Date, dan Blob.
+            if (!Array.isArray(value) && !isFirestorePlainObject(value)) return value;
+
+            if (seen.has(value)) throw new Error('Data memiliki referensi melingkar dan tidak dapat disimpan ke Firestore.');
+            seen.add(value);
+            const currentImageContext = imageContext || FIRESTORE_IMAGE_FIELD_PATTERN.test(String(key || ''));
+            let result;
+            if (Array.isArray(value)) {
+                result = value.map((item, index) => {
+                    const clean = sanitizeFirestoreValue(item, String(index), stats, currentImageContext, depth + 1, seen);
+                    // Firestore tidak menerima undefined di dalam array; null menjaga indeks.
+                    return clean === FIRESTORE_OMIT_VALUE ? null : clean;
+                });
+            } else {
+                result = {};
+                for (const [childKey, childValue] of Object.entries(value)) {
+                    const clean = sanitizeFirestoreValue(childValue, childKey, stats, currentImageContext, depth + 1, seen);
+                    if (clean !== FIRESTORE_OMIT_VALUE) result[childKey] = clean;
+                }
+            }
+            seen.delete(value);
+            return result;
+        }
+
+        function sanitizeFirestorePayload(data, operationName) {
+            if (!isFirestorePlainObject(data)) {
+                throw new Error('Payload ' + operationName + ' harus berupa object Firestore yang valid.');
+            }
+            const stats = {undefinedOmitted:0, invalidNumbers:0, largeImagesOmitted:0, unsupportedOmitted:0};
+            const clean = sanitizeFirestoreValue(data, '', stats, false, 0, new WeakSet());
+            if (!clean || clean === FIRESTORE_OMIT_VALUE || !isFirestorePlainObject(clean)) {
+                throw new Error('Payload ' + operationName + ' kosong atau tidak valid setelah sanitasi.');
+            }
+            if (stats.invalidNumbers || stats.undefinedOmitted || stats.unsupportedOmitted) {
+                console.warn('Sanitasi payload Firestore (' + operationName + '):', stats);
+            }
+            if (stats.largeImagesOmitted) {
+                window.tampilkanNotifikasiFirestore(
+                    stats.largeImagesOmitted + ' data gambar/Base64 berukuran lebih dari 900 KB dikecualikan dari dokumen Firestore. Simpan gambar melalui Firebase Storage/Realtime Database dan simpan URL/path-nya di dokumen.',
+                    'warning'
+                );
+            }
+            return clean;
+        }
+
+        window.tampilkanNotifikasiFirestore = function(message, type = 'danger') {
+            try {
+                let host = document.getElementById('firestoreWriteNotice');
+                if (!host) {
+                    host = document.createElement('div');
+                    host.id = 'firestoreWriteNotice';
+                    host.setAttribute('aria-live', type === 'danger' ? 'assertive' : 'polite');
+                    host.style.cssText = 'position:fixed;top:16px;right:16px;z-index:20000;width:min(460px,calc(100vw - 32px));display:flex;flex-direction:column;gap:8px;pointer-events:none;';
+                    document.body.appendChild(host);
+                }
+                const item = document.createElement('div');
+                item.setAttribute('role', type === 'danger' ? 'alert' : 'status');
+                const isWarning = type === 'warning';
+                item.style.cssText = 'pointer-events:auto;padding:13px 15px;border-radius:10px;box-shadow:0 8px 28px rgba(15,23,42,.2);font:600 13px/1.45 system-ui,sans-serif;color:' + (isWarning ? '#713f12' : '#fff') + ';background:' + (isWarning ? '#fef3c7' : '#b91c1c') + ';border:1px solid ' + (isWarning ? '#f59e0b' : '#7f1d1d') + ';';
+                const text = document.createElement('div');
+                text.textContent = String(message || 'Terjadi masalah saat menyimpan data Firebase.');
+                const close = document.createElement('button');
+                close.type = 'button';
+                close.textContent = 'Tutup';
+                close.style.cssText = 'margin-top:8px;border:0;border-radius:6px;padding:4px 10px;background:rgba(15,23,42,.12);color:inherit;font-weight:700;cursor:pointer;';
+                close.addEventListener('click', () => item.remove());
+                item.append(text, close);
+                host.replaceChildren(item);
+            } catch (noticeError) {
+                console.error('Notifikasi Firebase tidak dapat ditampilkan:', noticeError, message);
+            }
+        };
+
+        function laporkanKegagalanTulisFirestore(operationName, error) {
+            const detail = String(error && error.message ? error.message : error || 'Kesalahan tidak diketahui').slice(0, 600);
+            console.error('Operasi tulis Firestore gagal (' + operationName + '):', error);
+            window.tampilkanNotifikasiFirestore(
+                'Gagal menyimpan data ke Firebase (' + operationName + '). Data tidak dianggap berhasil tersimpan. Periksa koneksi dan coba ulangi. Detail: ' + detail,
+                'danger'
+            );
+        }
+
+        async function setDoc(ref, data, options) {
+            const payload = sanitizeFirestorePayload(data, 'setDoc');
+            try {
+                return options === undefined
+                    ? await firebaseSetDoc(ref, payload)
+                    : await firebaseSetDoc(ref, payload, options);
+            } catch (error) {
+                laporkanKegagalanTulisFirestore('setDoc', error);
+                throw error;
+            }
+        }
+
+        async function addDoc(ref, data) {
+            const payload = sanitizeFirestorePayload(data, 'addDoc');
+            try {
+                return await firebaseAddDoc(ref, payload);
+            } catch (error) {
+                laporkanKegagalanTulisFirestore('addDoc', error);
+                throw error;
+            }
+        }
+
+        async function updateDoc(ref, data, ...extraArgs) {
+            const payload = sanitizeFirestorePayload(data, 'updateDoc');
+            try {
+                return await firebaseUpdateDoc(ref, payload, ...extraArgs);
+            } catch (error) {
+                laporkanKegagalanTulisFirestore('updateDoc', error);
+                throw error;
+            }
+        }
+
+        async function deleteDoc(ref) {
+            try {
+                return await firebaseDeleteDoc(ref);
+            } catch (error) {
+                laporkanKegagalanTulisFirestore('deleteDoc', error);
+                throw error;
+            }
+        }
+
+        function writeBatch(database) {
+            const batch = firebaseWriteBatch(database);
+            const safeBatch = {
+                set(ref, data, options) {
+                    const payload = sanitizeFirestorePayload(data, 'writeBatch.set');
+                    if (options === undefined) batch.set(ref, payload);
+                    else batch.set(ref, payload, options);
+                    return safeBatch;
+                },
+                update(ref, data, ...extraArgs) {
+                    const payload = sanitizeFirestorePayload(data, 'writeBatch.update');
+                    batch.update(ref, payload, ...extraArgs);
+                    return safeBatch;
+                },
+                delete(ref) {
+                    batch.delete(ref);
+                    return safeBatch;
+                },
+                async commit() {
+                    try {
+                        return await batch.commit();
+                    } catch (error) {
+                        laporkanKegagalanTulisFirestore('writeBatch.commit', error);
+                        throw error;
+                    }
+                }
+            };
+            return safeBatch;
+        }
+
+        function runTransaction(database, updateFunction, options) {
+            const execute = async transaction => {
+                const safeTransaction = {
+                    get: transaction.get.bind(transaction),
+                    set(ref, data, setOptions) {
+                        const payload = sanitizeFirestorePayload(data, 'transaction.set');
+                        if (setOptions === undefined) transaction.set(ref, payload);
+                        else transaction.set(ref, payload, setOptions);
+                        return safeTransaction;
+                    },
+                    update(ref, data, ...extraArgs) {
+                        const payload = sanitizeFirestorePayload(data, 'transaction.update');
+                        transaction.update(ref, payload, ...extraArgs);
+                        return safeTransaction;
+                    },
+                    create(ref, data) {
+                        const payload = sanitizeFirestorePayload(data, 'transaction.create');
+                        transaction.create(ref, payload);
+                        return safeTransaction;
+                    },
+                    delete(ref) {
+                        transaction.delete(ref);
+                        return safeTransaction;
+                    }
+                };
+                return updateFunction(safeTransaction);
+            };
+            const result = options === undefined
+                ? firebaseRunTransaction(database, execute)
+                : firebaseRunTransaction(database, execute, options);
+            return result.catch(error => {
+                laporkanKegagalanTulisFirestore('runTransaction', error);
+                throw error;
+            });
+        }
+
 
         // --- VARIABEL GLOBAL ---
         // Kalender sekolah dimuat saat aplikasi mulai agar generator absensi siap.
@@ -526,41 +768,100 @@
         };
 
         // --- RETRY TERPUSAT UNTUK REQUEST GEMINI ---
-        // Maksimal 3 percobaan ulang setelah request pertama.
-        // Jeda bertingkat: 2,5 detik, 5 detik, 7,5 detik.
+        // Semua request Gemini dijalankan berurutan dengan jeda minimal 3,5 detik.
+        // Jika HTTP 429/503, ulangi maksimal 3 kali dengan exponential backoff 5/10/15 detik.
+        let waktuSelesaiRequestGeminiTerakhir = 0;
+        let antreanRequestGemini = Promise.resolve();
+
+        function jedaGemini(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        async function fetchGeminiDenganThrottle(url, requestOptions) {
+            const antreanSebelumnya = antreanRequestGemini.catch(() => {});
+            let lepaskanAntrean;
+            antreanRequestGemini = new Promise(resolve => { lepaskanAntrean = resolve; });
+            await antreanSebelumnya;
+            try {
+                const tunggu = Math.max(0, 3500 - (Date.now() - waktuSelesaiRequestGeminiTerakhir));
+                if (tunggu > 0) await jedaGemini(tunggu);
+                try {
+                    return await fetch(url, requestOptions);
+                } finally {
+                    // Menghitung dari akhir request memberi jarak aman meski respons lambat.
+                    waktuSelesaiRequestGeminiTerakhir = Date.now();
+                }
+            } finally {
+                lepaskanAntrean();
+            }
+        }
+
         window.fetchGeminiWithRetry = async function(url, requestOptions = {}, retryOptions = {}) {
             const maxRetries = Math.max(0, Math.min(3, Number.isFinite(Number(retryOptions.maxRetries)) ? Math.floor(Number(retryOptions.maxRetries)) : 3));
             const timeoutMs = Math.max(10000, Number(retryOptions.timeoutMs) || 45000);
-            const retryableStatuses = new Set([429, 500, 502, 503, 504]);
-            const delays = [2500, 5000, 7500];
+            const retryableStatuses = new Set([429, 503]);
+            const delays = [5000, 10000, 15000];
 
             for (let attempt = 0; attempt <= maxRetries; attempt++) {
                 const controller = new AbortController();
                 let timer = null;
+                let response;
                 try {
                     timer = setTimeout(() => controller.abort(), timeoutMs);
-                    const response = await window.fetchGeminiWithRetry(url, {...requestOptions, signal:controller.signal});
-                    if (!retryableStatuses.has(response.status) || attempt >= maxRetries) return response;
-                    try { await response.body?.cancel(); } catch (_) {}
-                    await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+                    response = await fetchGeminiDenganThrottle(url, {...requestOptions, signal:controller.signal});
                 } catch (error) {
                     if (attempt >= maxRetries) {
-                        const reason = error?.name === 'AbortError'
+                        const reason = error && error.name === 'AbortError'
                             ? 'Request Gemini melewati batas waktu ' + Math.round(timeoutMs / 1000) + ' detik.'
-                            : 'Koneksi ke server Gemini gagal: ' + String(error?.message || error);
-                        const retryError = new Error(reason + ' Periksa koneksi internet lalu coba kembali.');
+                            : 'Koneksi ke server Gemini gagal: ' + String(error && error.message || error);
+                        const retryError = new Error(reason + ' Percobaan ulang sudah mencapai batas. Periksa koneksi internet lalu coba kembali.');
                         retryError.code = 'GEMINI_NETWORK';
+                        retryError.cause = error;
                         throw retryError;
                     }
-                    await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+                    await jedaGemini(delays[attempt] || delays[delays.length - 1]);
+                    continue;
                 } finally {
                     if (timer) clearTimeout(timer);
                 }
+
+                if (!retryableStatuses.has(response.status)) return response;
+
+                let serverMessage = '';
+                try {
+                    const responseCopy = response.clone();
+                    const rawBody = await responseCopy.text();
+                    if (rawBody) {
+                        try {
+                            const parsedBody = JSON.parse(rawBody);
+                            serverMessage = String(parsedBody && parsedBody.error && parsedBody.error.message || rawBody).slice(0, 350);
+                        } catch (_) {
+                            serverMessage = rawBody.slice(0, 350);
+                        }
+                    }
+                } catch (_) {}
+                
+                if (attempt >= maxRetries) {
+                    const status = response.status;
+                    const isQuota = status === 429;
+                    const error = new Error(
+                        (isQuota ? 'Gemini membatasi permintaan (HTTP 429 / Too Many Requests).' : 'Layanan Gemini sedang tidak tersedia (HTTP 503 / Service Unavailable).') +
+                        ' Permintaan sudah dicoba ulang ' + maxRetries + ' kali; proses untuk item ini dihentikan dan nilai tidak boleh disimpan. ' +
+                        (serverMessage ? 'Detail server: ' + serverMessage : 'Silakan coba kembali setelah beberapa saat.')
+                    );
+                    error.code = isQuota ? 'GEMINI_RATE_LIMIT' : 'GEMINI_SERVICE_UNAVAILABLE';
+                    error.httpStatus = status;
+                    error.retryExhausted = true;
+                    throw error;
+                }
+
+                try { await response.body && response.body.cancel(); } catch (_) {}
+                await jedaGemini(delays[attempt] || delays[delays.length - 1]);
             }
-            throw new Error('Request Gemini gagal setelah percobaan ulang.');
+            throw new Error('Request Gemini gagal setelah seluruh percobaan ulang.');
         };
 
-        // ================================================================
+                // ================================================================
         // SINKRONISASI KALENDER INDONESIA DENGAN GEMINI + GOOGLE SEARCH
         // ================================================================
         // Gemini dipakai sebagai mesin pencari/penyusun data. Aplikasi tetap
@@ -1347,7 +1648,7 @@ Aturan:
                     const reasonText = finishReason ? ' (finishReason: ' + finishReason + ')' : '';
                     lastError = new Error((result && result.error && result.error.message) || ('Gemini gagal (HTTP ' + response.status + ')' + reasonText + '.'));
                 } catch (e) {
-                    if (e && (e.code === 'MAX_TOKENS' || e.code === 'GEMINI_NETWORK')) throw e;
+                    if (e && (e.code === 'MAX_TOKENS' || e.code === 'GEMINI_NETWORK' || e.code === 'GEMINI_RATE_LIMIT' || e.code === 'GEMINI_SERVICE_UNAVAILABLE')) throw e;
                     lastError = e;
                     console.error('Gemini multimodal error:', e);
                 }
@@ -3452,7 +3753,7 @@ Kembalikan HANYA JSON valid dengan format:
                 let result;
 
                 try {
-                    response = await fetch(url, {
+                    response = await window.fetchGeminiWithRetry(url, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
@@ -3468,7 +3769,12 @@ Kembalikan HANYA JSON valid dengan format:
                     });
                 } catch (networkError) {
                     console.error('Gemini network error:', networkError);
-                    throw new Error('Tidak dapat terhubung ke server Gemini. Periksa koneksi internet atau pemblokiran jaringan/browser.');
+                    if (networkError && ['GEMINI_NETWORK','GEMINI_RATE_LIMIT','GEMINI_SERVICE_UNAVAILABLE'].includes(networkError.code)) {
+                        throw networkError;
+                    }
+                    const wrappedNetworkError = new Error('Tidak dapat terhubung ke server Gemini. Periksa koneksi internet atau pemblokiran jaringan/browser. ' + String(networkError && networkError.message || ''));
+                    wrappedNetworkError.code = 'GEMINI_NETWORK';
+                    throw wrappedNetworkError;
                 }
 
                 try {
