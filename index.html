@@ -464,12 +464,12 @@
                 <div class="row g-3">
                     <div class="col-md-4"><label for="iuranSiswa" class="form-label">Siswa</label><select required id="iuranSiswa" class="form-select" onchange="window.renderRiwayatIuran(); window.updatePreviewNominalIuran();"><option value="">Pilih siswa</option></select></div>
                     <div class="col-md-4"><label for="iuranPaket" class="form-label">Periode pembayaran</label><select id="iuranPaket" class="form-select" onchange="window.updatePreviewNominalIuran()"><option value="1">Semester 1 • Juli–Desember</option><option value="2">Semester 2 • Januari–Juni</option><option value="12">Satu tahun ajaran • Juli–Juni</option></select></div>
-                    <div class="col-md-4"><label for="iuranNominalPreview" class="form-label">Nominal yang dicatat (Rp)</label><input id="iuranNominalPreview" class="form-control fw-bold" readonly value="Rp60.000"><small class="text-muted">Otomatis mengikuti nominal siswa.</small></div>
+                    <div class="col-md-4"><label for="iuranNominalPreview" class="form-label fw-bold">Nominal uang diterima (Rp)</label><input required type="number" min="1" step="1" inputmode="numeric" id="iuranNominalPreview" class="form-control fw-bold border-primary" value="60000" oninput="window.previewCicilanIuran()"><small id="iuranManualBayarInfo" class="text-muted d-block mt-1">Nominal otomatis diisi dari sisa tagihan dan dapat diubah untuk pembayaran cicilan.</small></div>
                     <div class="col-md-4"><label for="iuranTanggal" class="form-label">Tanggal pembayaran</label><input required type="date" id="iuranTanggal" class="form-control"></div>
                     <div class="col-md-8"><label for="iuranCatatan" class="form-label">Catatan / nomor bukti (opsional)</label><input id="iuranCatatan" maxlength="300" class="form-control"></div>
                     <div class="col-md-4 d-flex align-items-end"><button id="iuranSimpan" type="submit" class="btn btn-primary">Simpan pembayaran</button></div>
                 </div>
-                <small class="text-muted mt-2">Jika semester 1 sudah dibayar, pilih semester 2 untuk melunasi tahun tersebut. Pembayaran lama dapat dicatat dengan memilih tanggal sebenarnya.</small>
+                <small class="text-muted mt-2">Admin dapat mencatat cicilan dengan nominal berapa pun sampai batas sisa tagihan. Contoh: tagihan Rp60.000, terima Rp40.000 hari ini, lalu catat Rp20.000 saat pelunasan berikutnya. Untuk pilihan satu tahun, pembayaran dialokasikan berurutan mulai Semester 1 lalu Semester 2. Pembayaran lama dapat dicatat dengan memilih tanggal sebenarnya.</small>
             </form>
             <div id="iuranPesan" role="status" class="mb-3"></div>
             <div class="card border-info p-3 mb-3">
