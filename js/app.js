@@ -10821,12 +10821,12 @@ ${JSON.stringify(data)}`;
                     const nominal_per_semester = {};
                     semester.forEach(n => {
                         const alokasi = Math.min(kapasitas[n]||0,sisaAlokasi);
-                        if (alokasi > 0) {
-                            nominal_per_semester[String(n)] = alokasi;
-                            sisaAlokasi -= alokasi;
-                        }
+                        // Simpan juga nilai 0 agar semester yang termasuk paket asli tetap
+                        // dikenali sebagai tagihan, tanpa dianggap menerima pembayaran.
+                        nominal_per_semester[String(n)] = alokasi;
+                        sisaAlokasi -= alokasi;
                     });
-                    if (sisaAlokasi > 0 || !Object.keys(nominal_per_semester).length) {
+                    if (sisaAlokasi > 0 || !Object.values(nominal_per_semester).some(v => v > 0)) {
                         throw new Error('Nominal tidak dapat dialokasikan pada semester transaksi ini.');
                     }
                     const diubahPada = new Date().toISOString();
@@ -10834,7 +10834,7 @@ ${JSON.stringify(data)}`;
                     const transaksiBaru = {
                         ...pembayaran,
                         nominal,
-                        semester: Object.keys(nominal_per_semester).map(Number),
+                        semester,
                         nominal_per_semester,
                         tanggal,
                         catatan,
