@@ -337,6 +337,7 @@
         <!-- MENU KHUSUS GURU -->
         <a id="nav-iuran" class="nav-link role-guru" onclick="window.gantiHalaman('iuran'); window.bukaIuran();">💰 Iuran Siswa</a>
         <a id="nav-siswa" class="nav-link role-guru" onclick="window.gantiHalaman('siswa')">👥 Data Siswa</a>
+        <a id="nav-generator-pengumuman" class="nav-link role-guru" onclick="window.gantiHalaman('generator-pengumuman')">🎨 Generator Kartu Pengumuman</a>
         <a id="nav-kelas" class="nav-link role-guru" onclick="window.gantiHalaman('kelas')">📅 Absensi Kelas (24)</a>
         <a id="nav-gereja" class="nav-link role-guru" onclick="window.gantiHalaman('gereja')">⛪ Kehadiran Gereja (52)</a>
         <a id="nav-catatan-ibadah" class="nav-link role-guru" onclick="window.gantiHalaman('catatan-ibadah'); window.muatCatatanIbadahGuru();">📝 Catatan Ibadah Siswa</a>
@@ -485,6 +486,30 @@
                     </thead>
                     <tbody id="tabelSiswa"><tr><td colspan="6" class="text-center">Memuat data...</td></tr></tbody>
                 </table>
+            </div>
+        </div>
+
+        <!-- KONTEN GURU: GENERATOR KARTU PENGUMUMAN -->
+        <div id="page-generator-pengumuman" class="page-section">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                <div>
+                    <h3 class="m-0 fw-bold text-primary">🎨 Generator Kartu Pengumuman & Data Siswa</h3>
+                    <p class="text-muted mb-0 small">Buat kartu informasi untuk orang tua, unduh sebagai PNG, lalu bagikan secara manual melalui WhatsApp.</p>
+                </div>
+                <a class="btn btn-outline-primary btn-sm fw-bold" href="generator-kartu-pengumuman-pak.html" target="_blank" rel="noopener">↗ Buka Halaman Terpisah</a>
+            </div>
+            <div class="alert alert-info py-2 small">
+                <strong>Petunjuk:</strong> Isi informasi kegiatan dan siswa pada formulir di bawah. Untuk mengambil data siswa yang sudah dimuat di Dashboard, gunakan tombol <strong>Impor dari Data Siswa Dashboard</strong> di dalam generator. Data PIN dan kode login tidak ditampilkan pada kartu.
+            </div>
+            <div class="card shadow-sm overflow-hidden">
+                <iframe
+                    id="generatorKartuPengumumanFrame"
+                    src="generator-kartu-pengumuman-pak.html"
+                    title="Generator Kartu Pengumuman dan Data Siswa PAK"
+                    loading="lazy"
+                    allow="clipboard-write"
+                    style="display:block; width:100%; height:1700px; border:0; background:#f7f9fc;"
+                ></iframe>
             </div>
         </div>
 
