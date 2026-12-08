@@ -398,11 +398,42 @@
         <div id="page-iuran" class="page-section">
             <h2 class="fw-bold">💰 Iuran Siswa</h2>
             <p class="text-muted">Nominal iuran dapat diatur berbeda untuk setiap siswa dan tahun ajaran. Periode mengikuti tahun ajaran Juli–Juni.</p>
-            <div class="card p-3 mb-3">
-                <div class="row g-3">
-                    <div class="col-md-3"><label for="iuranTahun" class="form-label">Tahun ajaran</label><input id="iuranTahun" class="form-control" placeholder="2026-2027" pattern="[0-9]{4}-[0-9]{4}" onchange="window.renderIuran(); window.muatiuranNominalForm(); window.updatePreviewNominalIuran(); window.updatePreviewTunggakanIuran();"></div>
-                    <div class="col-md-5"><label for="iuranCari" class="form-label">Cari nama / kelas</label><input id="iuranCari" class="form-control" oninput="window.renderIuran()" placeholder="Nama siswa atau kelas"></div>
-                    <div class="col-md-4 d-flex align-items-end gap-2"><button class="btn btn-outline-primary" onclick="window.muatIuran()">Perbarui</button><button class="btn btn-outline-success" onclick="window.eksporIuran()">Unduh rekap CSV</button></div>
+            <div class="card p-3 mb-3 shadow-sm">
+                <div class="row g-3 align-items-end">
+                    <div class="col-12 col-lg-2">
+                        <label for="iuranTahun" class="form-label fw-bold small">Tahun ajaran</label>
+                        <input id="iuranTahun" class="form-control" placeholder="2026-2027" pattern="[0-9]{4}-[0-9]{4}" onchange="window.renderIuran(); window.muatiuranNominalForm(); window.updatePreviewNominalIuran(); window.updatePreviewTunggakanIuran();">
+                    </div>
+                    <div class="col-12 col-lg-3">
+                        <label for="iuranCari" class="form-label fw-bold small">Cari nama / kode siswa</label>
+                        <input id="iuranCari" class="form-control" oninput="window.renderIuran()" placeholder="Nama atau kode unik siswa">
+                    </div>
+                    <div class="col-6 col-lg-2">
+                        <label for="iuranFilterKelas" class="form-label fw-bold small">Filter kelas</label>
+                        <select id="iuranFilterKelas" class="form-select" onchange="window.renderIuran()">
+                            <option value="semua">Semua Kelas</option><option value="0">Kelas 0</option>
+                            <option value="1">Kelas 1</option><option value="2">Kelas 2</option><option value="3">Kelas 3</option>
+                            <option value="4">Kelas 4</option><option value="5">Kelas 5</option><option value="6">Kelas 6</option>
+                            <option value="7">Kelas 7</option><option value="8">Kelas 8</option><option value="9">Kelas 9</option>
+                            <option value="10">Kelas 10</option><option value="11">Kelas 11</option><option value="12">Kelas 12</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-lg-3">
+                        <label for="iuranFilterStatus" class="form-label fw-bold small">Filter status</label>
+                        <select id="iuranFilterStatus" class="form-select" onchange="window.renderIuran()">
+                            <option value="semua">Semua</option><option value="s1">Menunggak Semester 1</option>
+                            <option value="s2">Belum Lunas Semester 2</option><option value="tunggakan">Semua Tunggakan Aktif</option>
+                            <option value="lunas">Sudah Lunas</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-lg-2">
+                        <button type="button" class="btn btn-success fw-bold w-100" onclick="window.salinDaftarPenagihanIuranWA()">Salin Daftar Penagihan WA</button>
+                    </div>
+                </div>
+                <div class="d-flex gap-2 flex-wrap mt-3">
+                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="window.muatIuran()">🔄 Perbarui</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.eksporIuran()">⬇️ Unduh rekap CSV</button>
+                    <span id="iuranJumlahHasil" class="small text-muted align-self-center ms-lg-auto"></span>
                 </div>
             </div>
             <form id="iuranNominalForm" class="card border-primary p-3 mb-3" onsubmit="event.preventDefault(); window.simpanNominalIuranSiswa();">
@@ -446,7 +477,7 @@
                 <p class="small text-muted mb-2">Daftar pengajuan QRIS DANA Bisnis dan bayar di tempat. Untuk QRIS, cocokkan nominal serta referensi transaksi pada aplikasi DANA Bisnis sebelum mengonfirmasi.</p>
                 <div id="iuranPermohonanTempat"><p class="text-muted small mb-0">Belum ada permohonan yang dimuat.</p></div>
             </div>
-            <div id="iuranRingkasan" class="alert alert-info"></div>
+            <div id="iuranRingkasan" class="row g-3 mb-3" aria-live="polite"></div>
             <div class="table-responsive"><table class="table table-bordered table-striped align-middle"><thead><tr><th>Siswa</th><th>Kelas</th><th>Semester 1 (tagihan/status)</th><th>Semester 2 (tagihan/status)</th><th>Dibayar</th><th>Sisa iuran / tunggakan</th><th>Status</th><th>Tindakan</th></tr></thead><tbody id="iuranRekap"></tbody></table></div>
             <h5 class="mt-4">Riwayat siswa terpilih pada tahun ajaran ini</h5><div id="iuranRiwayat"></div>
         </div>
