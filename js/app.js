@@ -9852,52 +9852,77 @@ ${JSON.stringify(data)}`;
             s = s || {};
             const riwayat = (Array.isArray(s.iuran_pembayaran) ? s.iuran_pembayaran : []).filter(p => p && p.tahun_ajaran === tahun);
             const aktif = riwayat.filter(p => !p.dibatalkan);
-            const tunggakan = (Array.isArray(s.iuran_tunggakan) ? s.iuran_tunggakan : []).filter(p=>p && p.tahun_ajaran === tahun && !p.dibatalkan);
-            const tahunAktif=window.getTahunAjarBerjalan(), semesterAktif=window.iuranSemesterAktif();
-            const historis = tahun < tahunAktif, mendatang = tahun > tahunAktif;
-            // Semester historis baru dianggap wajib jika pernah ditagih/dibayar atau nominalnya ditetapkan khusus.
+            const tunggakan = (Array.isArray(s.iuran_tunggakan) ? s.iuran_tunggakan : []).filter(p => p && p.tahun_ajaran === tahun && !p.dibatalkan);
+            const tahunAktif = window.getTahunAjarBerjalan();
+            const semesterAktif = window.iuranSemesterAktif();
+            const historis = tahun < tahunAktif;
+            const mendatang = tahun > tahunAktif;
             const adaKonfigurasiTahun = !!s.iuran_nominal_per_tahun?.[tahun];
-            const wajib = [1,2].filter(n=>historis
-                ? [...tunggakan,...riwayat].some(p=>(p.semester || []).map(Number).includes(n)) || adaKonfigurasiTahun
+            const wajib = [1,2].filter(n => historis
+                ? [...tunggakan,...riwayat].some(p => (p.semester || []).map(Number).includes(n)) || adaKonfigurasiTahun
                 : !mendatang && n <= semesterAktif);
-            const s1 = aktif.some(p => (p.semester || []).map(Number).includes(1));
-            const s2 = aktif.some(p => (p.semester || []).map(Number).includes(2));
-            const belum = wajib.filter(n => (n === 1 ? !s1 : !s2) && window.iuranNominalPerSemester(s,tahun,n) > 0);
             const nominalS1 = window.iuranNominalPerSemester(s,tahun,1);
             const nominalS2 = window.iuranNominalPerSemester(s,tahun,2);
-            const sisaSemester1 = belum.includes(1) ? nominalS1 : 0;
-            const sisaSemester2 = belum.includes(2) ? nominalS2 : 0;
+            const terbayarSemester1 = Math.min(nominalS1,window.iuranKasPerSemester(s,tahun,1));
+            const terbayarSemester2 = Math.min(nominalS2,window.iuranKasPerSemester(s,tahun,2));
+            const sisaSemester1 = Math.max(0,nominalS1-terbayarSemester1);
+            const sisaSemester2 = Math.max(0,nominalS2-terbayarSemester2);
+            // Semester bernilai Rp0 dianggap tidak memiliki kewajiban.
+            const s1 = nominalS1 === 0 || sisaSemester1 === 0;
+            const s2 = nominalS2 === 0 || sisaSemester2 === 0;
+            const belum = wajib.filter(n => n === 1 ? sisaSemester1 > 0 : sisaSemester2 > 0);
             const total = aktif.reduce((n,p) => n + Number(p.nominal || 0),0);
-            // Carry-over otomatis: saat semester 2 berjalan, tunggakan S1 tetap wajib
-            // sampai dilunasi dan dijumlahkan bersama tagihan S2.
             const sisa = sisaSemester1 + sisaSemester2;
             const terdata = wajib.length > 0 || (historis && adaKonfigurasiTahun);
-            const status = historis ? (!terdata ? 'Belum didata' : sisa ? 'Ada tunggakan' : 'Lunas tagihan tercatat') : s1 && s2 ? 'Lunas setahun' : mendatang ? 'Belum jatuh tempo' : !sisa ? 'Lunas tagihan berjalan' : 'Belum lunas';
-            const labelSemester = n => window.iuranNominalPerSemester(s,tahun,n) === 0 ? 'Tidak ada iuran' : (n === 1 ? s1 : s2) ? 'Lunas' : wajib.includes(n) ? (historis || n < semesterAktif ? 'Tunggakan' : 'Belum dibayar') : historis ? 'Belum didata' : 'Belum jatuh tempo';
-            return {riwayat, tunggakan, historis, mendatang, semesterAktif, wajib, belum, terdata, s1, s2, total, sisa, sisaSemester1, sisaSemester2, nominalS1, nominalS2, status, labelSemester};
+            const status = historis
+                ? (!terdata ? 'Belum didata' : sisa ? 'Ada tunggakan' : 'Lunas tagihan tercatat')
+                : s1 && s2 ? 'Lunas setahun'
+                : mendatang ? 'Belum jatuh tempo'
+                : !sisa ? 'Lunas tagihan berjalan' : 'Belum lunas';
+            const labelSemester = n => {
+                const nominal = n === 1 ? nominalS1 : nominalS2;
+                const dibayar = n === 1 ? terbayarSemester1 : terbayarSemester2;
+                const saldo = n === 1 ? sisaSemester1 : sisaSemester2;
+                if (nominal === 0) return 'Tidak ada iuran';
+                if (saldo === 0) return 'Lunas';
+                if (dibayar > 0) return 'Sebagian dibayar';
+                return wajib.includes(n) ? (historis || n < semesterAktif ? 'Tunggakan' : 'Belum dibayar') : historis ? 'Belum didata' : 'Belum jatuh tempo';
+            };
+            return {
+                riwayat,tunggakan,historis,mendatang,semesterAktif,wajib,belum,terdata,
+                s1,s2,total,sisa,sisaSemester1,sisaSemester2,nominalS1,nominalS2,
+                terbayarSemester1,terbayarSemester2,status,labelSemester
+            };
         };
 
-        // Nilai kas per semester memakai rincian transaksi baru bila tersedia.
-        // Pembayaran lama satu semester dihitung penuh; pembayaran tahunan lama dibagi proporsional.
-        window.iuranKasPerSemester = function(s, tahun, semester) {
+        // Hitung akumulasi kas per semester. Transaksi lama tetap dibaca:
+        // satu semester memakai nominal penuh; pembayaran tahunan dibagi proporsional.
+        window.iuranKasPerSemester = function(s,tahun,semester) {
             const riwayat = (Array.isArray(s?.iuran_pembayaran) ? s.iuran_pembayaran : [])
                 .filter(p => p && p.tahun_ajaran === tahun && !p.dibatalkan && (p.semester || []).map(Number).includes(Number(semester)));
-            return riwayat.reduce((total, p) => {
+            return riwayat.reduce((total,p) => {
                 const breakdown = p.nominal_per_semester || {};
                 const key = String(semester);
-                if (Object.prototype.hasOwnProperty.call(breakdown, key)) {
+                if (Object.prototype.hasOwnProperty.call(breakdown,key)) {
                     const recorded = Number(breakdown[key]);
-                    return total + (Number.isFinite(recorded) && recorded >= 0 ? recorded : 0);
+                    return total + (Number.isFinite(recorded) && recorded > 0 ? recorded : 0);
                 }
                 const nominal = Number(p.nominal || 0);
                 const periods = (p.semester || []).map(Number);
                 if (periods.length <= 1) return total + (Number.isFinite(nominal) && nominal > 0 ? nominal : 0);
                 const n1 = window.iuranNominalPerSemester(s,tahun,1);
                 const n2 = window.iuranNominalPerSemester(s,tahun,2);
-                const base = n1 + n2;
-                const part1 = base > 0 ? Math.round(nominal * n1 / base) : Math.round(nominal / 2);
-                return total + (Number(semester) === 1 ? part1 : nominal - part1);
-            }, 0);
+                const base = n1+n2;
+                const part1 = base > 0 ? Math.round(nominal*n1/base) : Math.round(nominal/2);
+                return total + (Number(semester) === 1 ? part1 : nominal-part1);
+            },0);
+        };
+
+        window.iuranSisaPaketNominal = function(s,tahun,paket) {
+            if (!s) return window.iuranPaketNominal(null,tahun,paket);
+            const h = window.iuranHitung(s,tahun);
+            const dipilih = paket === '12' ? [1,2] : [Number(paket)];
+            return dipilih.filter(n => h.belum.includes(n)).reduce((total,n) => total + (n === 1 ? h.sisaSemester1 : h.sisaSemester2),0);
         };
         window.iuranPesan = function(teks, gagal=false) {
             const el = document.getElementById(window.currentUserRole === 'guru' ? 'iuranPesan' : 'iuranPesanSaya');
@@ -10048,74 +10073,99 @@ ${JSON.stringify(data)}`;
             }
         };
         // Portal siswa: tahun aktif otomatis dan hanya tunggakan lama yang dinyatakan guru.
-        window.iuranTunggakanPortal = function(s, tahunAktif = window.getTahunAjarBerjalan()) {
-            const tagihan = (Array.isArray(s.iuran_tunggakan) ? s.iuran_tunggakan : []).filter(t=>!t.dibatalkan && window.iuranTahunValid(t.tahun_ajaran) && t.tahun_ajaran < tahunAktif);
-            const tahun = [...new Set(tagihan.map(t=>t.tahun_ajaran))].sort();
-            return tahun.map(tahun=>{
-                const h=window.iuranHitung(s,tahun);
-                const semester=[1,2].filter(n=>tagihan.some(t=>t.tahun_ajaran===tahun && (t.semester || []).includes(n)) && !(n===1 ? h.s1 : h.s2) && window.iuranNominalPerSemester(s,tahun,n)>0);
-                return {tahun,semester,nominal:semester.reduce((sum,n)=>sum+window.iuranNominalPerSemester(s,tahun,n),0)};
-            }).filter(t=>t.semester.length);
+        window.iuranTunggakanPortal = function(s,tahunAktif = window.getTahunAjarBerjalan()) {
+            const tagihan = (Array.isArray(s.iuran_tunggakan) ? s.iuran_tunggakan : [])
+                .filter(t => !t.dibatalkan && window.iuranTahunValid(t.tahun_ajaran) && t.tahun_ajaran < tahunAktif);
+            const tahun = [...new Set(tagihan.map(t => t.tahun_ajaran))].sort();
+            return tahun.map(t => {
+                const h = window.iuranHitung(s,t);
+                const semester = [1,2].filter(n => tagihan.some(x => x.tahun_ajaran === t && (x.semester || []).map(Number).includes(n)) && h.belum.includes(n));
+                const nominal = semester.reduce((sum,n) => sum + (n === 1 ? h.sisaSemester1 : h.sisaSemester2),0);
+                return {tahun:t,semester,nominal};
+            }).filter(t => t.semester.length && t.nominal > 0);
         };
         window.renderIuranPortalSiswa = function(s) {
             if (window.currentUserRole !== 'siswa' || !s || s.id !== window.currentSiswaData?.id) return;
-            const tahun=window.getTahunAjarBerjalan(), h=window.iuranHitung(s,tahun), esc=window._escapeHtml, rp=window.iuranRupiah;
-            const lama=window.iuranTunggakanPortal(s,tahun), totalLama=lama.reduce((n,t)=>n+t.nominal,0);
-            const periode=[1,2].filter(n=>n <= h.semesterAktif || (n===1 ? h.s1 : h.s2));
-            const baris=periode.map(n=>{
-                const lunas=n===1 ? h.s1 : h.s2;
-                const teks=lunas ? (n > h.semesterAktif ? 'Lunas • dibayar di muka' : 'Lunas') : n < h.semesterAktif ? 'Belum dibayar • semester sebelumnya' : 'Belum dibayar';
-                const nominalSemester = window.iuranNominalPerSemester(s,tahun,n);
-                return `<tr><td>Semester ${n} • ${n===1 ? 'Juli–Desember' : 'Januari–Juni'}</td><td>${rp(nominalSemester)}</td><td>${nominalSemester === 0 ? 'Tidak ada iuran' : teks}</td></tr>`;
+            const tahun = window.getTahunAjarBerjalan();
+            const h = window.iuranHitung(s,tahun);
+            const esc = window._escapeHtml;
+            const rp = window.iuranRupiah;
+            const lama = window.iuranTunggakanPortal(s,tahun);
+            const totalLama = lama.reduce((n,t) => n+t.nominal,0);
+            const periode = [1,2].filter(n => n <= h.semesterAktif || (n===1 ? h.terbayarSemester1 > 0 : h.terbayarSemester2 > 0));
+            const baris = periode.map(n => {
+                const nominal = window.iuranNominalPerSemester(s,tahun,n);
+                const dibayar = n===1 ? h.terbayarSemester1 : h.terbayarSemester2;
+                const sisa = n===1 ? h.sisaSemester1 : h.sisaSemester2;
+                const lunas = n===1 ? h.s1 : h.s2;
+                let teks = lunas ? (n > h.semesterAktif ? 'Lunas • dibayar di muka' : 'Lunas') : n < h.semesterAktif ? 'Belum lunas • semester sebelumnya' : 'Belum lunas';
+                if (dibayar > 0 && sisa > 0) teks = 'Pembayaran sebagian';
+                const rincian = dibayar > 0 ? '<small class="d-block text-muted">Dibayar: '+rp(dibayar)+' • Sisa: '+rp(sisa)+'</small>' : '';
+                return '<tr><td>Semester '+n+' • '+(n===1?'Juli–Desember':'Januari–Juni')+'</td><td>'+rp(nominal)+'</td><td>'+(nominal===0?'Tidak ada iuran':teks)+rincian+'</td></tr>';
             }).join('');
-            const berikutnya=h.semesterAktif===1 && !h.s2 && window.iuranNominalPerSemester(s,tahun,2)>0 ? `<p class="small text-muted mt-2 mb-0">Semester 2 belum ditagih. Tagihan mulai Januari ${esc(tahun.split('-')[1])}.</p>` : '';
-            document.getElementById('iuranStatusSaya').innerHTML=`<div class="border rounded p-3"><strong>${esc(tahun)} • Semester ${h.semesterAktif} berjalan</strong><div class="table-responsive mt-2"><table class="table table-sm mb-2"><thead><tr><th>Periode</th><th>Jumlah iuran</th><th>Status</th></tr></thead><tbody>${baris}</tbody></table></div><span>Dibayar: <strong>${rp(h.total)}</strong> • Tagihan yang belum dibayar: <strong>${rp(h.sisa)}</strong></span>${berikutnya}</div>`;
+            const berikutnya = h.semesterAktif===1 && !h.wajib.includes(2) && window.iuranNominalPerSemester(s,tahun,2)>0
+                ? '<p class="small text-muted mt-2 mb-0">Semester 2 belum ditagih. Tagihan mulai Januari '+esc(tahun.split('-')[1])+'.</p>' : '';
+            document.getElementById('iuranStatusSaya').innerHTML =
+                '<div class="border rounded p-3"><strong>'+esc(tahun)+' • Semester '+h.semesterAktif+' berjalan</strong>' +
+                '<div class="table-responsive mt-2"><table class="table table-sm mb-2"><thead><tr><th>Periode</th><th>Jumlah iuran</th><th>Status</th></tr></thead><tbody>'+baris+'</tbody></table></div>' +
+                '<span>Dibayar: <strong>'+rp(h.total)+'</strong> • Sisa tagihan: <strong>'+rp(h.sisa)+'</strong></span>'+berikutnya+'</div>';
 
-            // Opsi bayar di tempat mencakup semester yang jatuh tempo dan tunggakan lama yang sudah dicatat guru.
-            const permohonan=Array.isArray(s.iuran_permohonan_pembayaran)?s.iuran_permohonan_pembayaran:[];
-            const permohonanAktif=permohonan.filter(r=>r.status==='menunggu');
-            const opsiBayar=[];
-            const tambahOpsi=(tahunOpsi,semesterBelum,labelTahun)=>{
-                const unique=[...new Set(semesterBelum)].filter(n=>[1,2].includes(n));
-                const sudahDiminta=n=>permohonanAktif.some(r=>r.tahun_ajaran===tahunOpsi&&(r.semester||[]).some(x=>n.includes(x)));
-                unique.forEach(n=>{if(!sudahDiminta([n]))opsiBayar.push({value:`${tahunOpsi}|${n}`,label:`${labelTahun} • Semester ${n} • ${n===1?'Juli–Desember':'Januari–Juni'}`});});
-                if(unique.length===2&&!sudahDiminta([1,2]))opsiBayar.push({value:`${tahunOpsi}|12`,label:`${labelTahun} • Kedua semester`});
+            const permohonan = Array.isArray(s.iuran_permohonan_pembayaran) ? s.iuran_permohonan_pembayaran : [];
+            const permohonanAktif = permohonan.filter(r=>r.status==='menunggu');
+            const opsiBayar = [];
+            const tambahOpsi = (tahunOpsi,semesterBelum,labelTahun) => {
+                const hOpsi = window.iuranHitung(s,tahunOpsi);
+                const unique = [...new Set(semesterBelum)].filter(n=>[1,2].includes(n) && hOpsi.belum.includes(n));
+                const sudahDiminta = n => permohonanAktif.some(r=>r.tahun_ajaran===tahunOpsi && (r.semester||[]).some(x=>n.includes(Number(x))));
+                const saldo = n => n===1 ? hOpsi.sisaSemester1 : hOpsi.sisaSemester2;
+                unique.forEach(n => {
+                    if (!sudahDiminta([n])) opsiBayar.push({
+                        value:tahunOpsi+'|'+n,
+                        label:labelTahun+' • Semester '+n+' • Sisa '+rp(saldo(n))
+                    });
+                });
+                if(unique.length===2 && !sudahDiminta([1,2])) {
+                    opsiBayar.push({value:tahunOpsi+'|12',label:labelTahun+' • Kedua semester • Sisa '+rp(saldo(1)+saldo(2))});
+                }
             };
-            tambahOpsi(tahun,h.belum,`${tahun}`);
-            lama.forEach(t=>{
+            tambahOpsi(tahun,h.belum,tahun);
+            lama.forEach(t => {
                 const hLama=window.iuranHitung(s,t.tahun);
                 const belumLama=hLama.belum.filter(n=>t.semester.includes(n));
-                if(belumLama.length)tambahOpsi(t.tahun,belumLama,`Tunggakan ${t.tahun}`);
+                if(belumLama.length)tambahOpsi(t.tahun,belumLama,'Tunggakan '+t.tahun);
             });
-            const permohonanHtml=permohonan.slice().sort((a,b)=>String(b.diajukan_pada||'').localeCompare(String(a.diajukan_pada||''))).slice(0,8).map(r=>{
-                const daftar=(r.semester||[]).map(n=>'Semester '+n).join(' & ');
-                const statusMap={menunggu:'<span class="badge bg-warning text-dark">Menunggu konfirmasi</span>',dibayar:'<span class="badge bg-success">Sudah dikonfirmasi</span>',ditolak:'<span class="badge bg-danger">Ditolak</span>'};
-                const waktu=r.diajukan_pada?new Date(r.diajukan_pada).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'}):'-';
-                const metode=r.metode==='qris'?'QRIS DANA Bisnis':'Bayar di Tempat';
-                const referensi=r.referensi_transaksi?`<div class="small text-muted">Referensi transaksi: ${esc(r.referensi_transaksi)}</div>`:'';
-                return `<div class="border rounded p-2 mb-2"><div class="d-flex flex-wrap justify-content-between gap-2"><strong>${esc(r.tahun_ajaran||'-')} • ${esc(daftar||'-')}</strong>${statusMap[r.status]||'<span class="badge bg-secondary">Status tidak diketahui</span>'}</div><div><span class="badge bg-light text-dark border">${metode}</span> • <strong>${rp(Number(r.nominal||0))}</strong></div><small class="text-muted">Diajukan: ${esc(waktu)}</small>${referensi}${r.status==='ditolak'&&r.alasan_penolakan?`<small class="text-danger d-block">Alasan: ${esc(r.alasan_penolakan)}</small>`:''}${r.status==='dibayar'?'<small class="text-success d-block">Pembayaran masuk ke riwayat iuran.</small>':''}</div>`;
-            }).join('');
+            const permohonanHtml = permohonan.slice()
+                .sort((a,b)=>String(b.diajukan_pada||'').localeCompare(String(a.diajukan_pada||'')))
+                .slice(0,8).map(r => {
+                    const daftar=(r.semester||[]).map(n=>'Semester '+n).join(' & ');
+                    const statusMap={menunggu:'<span class="badge bg-warning text-dark">Menunggu konfirmasi</span>',dibayar:'<span class="badge bg-success">Sudah dikonfirmasi</span>',ditolak:'<span class="badge bg-danger">Ditolak</span>'};
+                    const waktu=r.diajukan_pada?new Date(r.diajukan_pada).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'}):'-';
+                    const metode=r.metode==='qris'?'QRIS DANA Bisnis':'Bayar di Tempat';
+                    const referensi=r.referensi_transaksi?'<div class="small text-muted">Referensi transaksi: '+esc(r.referensi_transaksi)+'</div>':'';
+                    return '<div class="border rounded p-2 mb-2"><div class="d-flex flex-wrap justify-content-between gap-2"><strong>'+esc(r.tahun_ajaran||'-')+' • '+esc(daftar||'-')+'</strong>'+(statusMap[r.status]||'<span class="badge bg-secondary">Status tidak diketahui</span>')+'</div><div><span class="badge bg-light text-dark border">'+metode+'</span> • <strong>'+rp(Number(r.nominal||0))+'</strong></div><small class="text-muted">Diajukan: '+esc(waktu)+'</small>'+referensi+(r.status==='ditolak'&&r.alasan_penolakan?'<small class="text-danger d-block">Alasan: '+esc(r.alasan_penolakan)+'</small>':'')+(r.status==='dibayar'?'<small class="text-success d-block">Pembayaran masuk ke riwayat iuran.</small>':'')+'</div>';
+                }).join('');
             const wadahBayar=document.getElementById('iuranPembayaranDiTempatSaya');
-            if(wadahBayar){
-                const opsiMarkup=opsiBayar.length?opsiBayar.map(o=>`<option value="${esc(o.value)}">${esc(o.label)}</option>`).join(''):'';
+            if(wadahBayar) {
+                const opsiMarkup=opsiBayar.length?opsiBayar.map(o=>'<option value="'+esc(o.value)+'">'+esc(o.label)+'</option>').join(''):'';
                 const tanpaTagihan='<div class="alert alert-success py-2 mb-0">Tidak ada tagihan yang tersedia untuk diajukan, atau seluruh periode sudah memiliki permohonan yang menunggu.</div>';
-                wadahBayar.innerHTML=`
-                    <div class="card border-primary mb-3"><div class="card-header bg-primary text-white"><strong>📲 Bayar dengan QRIS DANA Bisnis</strong></div><div class="card-body">
-                        <p class="small text-muted">Pilih tagihan lalu pindai QRIS ini menggunakan aplikasi pembayaran yang mendukung QRIS. QRIS ini bersifat statis, jadi masukkan nominal <strong>persis sesuai tagihan</strong> pada aplikasi pembayaran. Setelah membayar, unggah bukti pembayaran lalu kirim untuk diperiksa guru.</p>
-                        ${opsiBayar.length?`<label for="iuranQrisPaketSaya" class="form-label fw-bold">1. Pilih tagihan yang dibayar</label><select id="iuranQrisPaketSaya" class="form-select mb-3">${opsiMarkup}</select>`:tanpaTagihan}
-                        <div class="text-center mb-3"><img src="${window.qrisDANABisnisDataUrl}" alt="QRIS DANA Bisnis Portal Administrasi PAK" class="img-fluid border rounded bg-white p-2" style="width:100%;max-width:340px;height:auto" loading="lazy"><div class="small text-muted mt-1">QRIS DANA Bisnis • NMID ID1026611728225</div><a class="btn btn-outline-primary btn-sm mt-2" href="${window.qrisDANABisnisDataUrl}" download="qris-dana-bisnis.jpeg">Unduh gambar QRIS</a></div>
-                        ${opsiBayar.length?`<label for="iuranQrisBukti" class="form-label">2. Bukti pembayaran (JPG, PNG, atau WebP, maksimal 5 MB)</label><input type="file" id="iuranQrisBukti" required class="form-control mb-2" accept="image/jpeg,image/png,image/webp"><p class="small text-muted">Bukti disimpan untuk diperiksa guru. Guru dapat mengirim gambar ke Google Gemini untuk membantu membaca transaksi. Jangan sertakan PIN atau OTP.</p><button type="button" id="btnAjukanBayarQRIS" class="btn btn-primary w-100">Saya Sudah Membayar QRIS — Kirim untuk Validasi</button>`:''}
-                        <div class="alert alert-warning small mt-3 mb-0">Pembayaran belum dianggap lunas saat pengajuan dikirim. Guru/bendahara akan mencocokkan transaksi di DANA Bisnis sebelum mengonfirmasi. Gunakan perangkat lain untuk memindai QR jika portal sedang dibuka di HP.</div>
-                    </div></div>
-                    <div class="card border-success"><div class="card-header bg-success text-white"><strong>🤝 Bayar di Tempat</strong></div><div class="card-body"><p class="small text-muted">Ajukan rencana pembayaran langsung kepada guru/bendahara. Tagihan baru dianggap lunas setelah uang benar-benar diterima dan dikonfirmasi.</p>${opsiBayar.length?`<label for="iuranBayarPaketSaya" class="form-label fw-bold">Tagihan yang akan dibayar</label><select id="iuranBayarPaketSaya" class="form-select mb-2">${opsiMarkup}</select><button type="button" id="btnAjukanBayarTempat" class="btn btn-success w-100">Ajukan Bayar di Tempat</button>`:tanpaTagihan}</div></div>
-                    <div class="mt-3"><strong class="d-block mb-2">Status permohonan pembayaran Anda</strong>${permohonanHtml||'<p class="small text-muted mb-0">Belum ada permohonan pembayaran.</p>'}</div>`;
+                wadahBayar.innerHTML =
+                    '<div class="card border-primary mb-3"><div class="card-header bg-primary text-white"><strong>📲 Bayar dengan QRIS DANA Bisnis</strong></div><div class="card-body">' +
+                    '<p class="small text-muted">Pilih tagihan lalu pindai QRIS ini menggunakan aplikasi pembayaran yang mendukung QRIS. QRIS ini bersifat statis, jadi masukkan nominal <strong>persis sesuai sisa tagihan</strong> pada aplikasi pembayaran. Setelah membayar, unggah bukti pembayaran lalu kirim untuk diperiksa guru.</p>' +
+                    (opsiBayar.length?'<label for="iuranQrisPaketSaya" class="form-label fw-bold">1. Pilih tagihan yang dibayar</label><select id="iuranQrisPaketSaya" class="form-select mb-3">'+opsiMarkup+'</select>':tanpaTagihan) +
+                    '<div class="text-center mb-3"><img src="'+window.qrisDANABisnisDataUrl+'" alt="QRIS DANA Bisnis Portal Administrasi PAK" class="img-fluid border rounded bg-white p-2" style="width:100%;max-width:340px;height:auto" loading="lazy"><div class="small text-muted mt-1">QRIS DANA Bisnis • NMID ID1026611728225</div><a class="btn btn-outline-primary btn-sm mt-2" href="'+window.qrisDANABisnisDataUrl+'" download="qris-dana-bisnis.jpeg">Unduh gambar QRIS</a></div>' +
+                    (opsiBayar.length?'<label for="iuranQrisBukti" class="form-label">2. Bukti pembayaran (JPG, PNG, atau WebP, maksimal 5 MB)</label><input type="file" id="iuranQrisBukti" required class="form-control mb-2" accept="image/jpeg,image/png,image/webp"><p class="small text-muted">Bukti disimpan untuk diperiksa guru. Guru dapat mengirim gambar ke Google Gemini untuk membantu membaca transaksi. Jangan sertakan PIN atau OTP.</p><button type="button" id="btnAjukanBayarQRIS" class="btn btn-primary w-100">Saya Sudah Membayar QRIS — Kirim untuk Validasi</button>':'') +
+                    '<div class="alert alert-warning small mt-3 mb-0">Pembayaran belum dianggap lunas saat pengajuan dikirim. Guru/bendahara akan mencocokkan transaksi di DANA Bisnis sebelum mengonfirmasi. Gunakan perangkat lain untuk memindai QR jika portal sedang dibuka di HP.</div>' +
+                    '</div></div>' +
+                    '<div class="card border-success"><div class="card-header bg-success text-white"><strong>🤝 Bayar di Tempat</strong></div><div class="card-body"><p class="small text-muted">Ajukan rencana pembayaran langsung kepada guru/bendahara. Tagihan baru dianggap lunas setelah uang benar-benar diterima dan dikonfirmasi.</p>'+(opsiBayar.length?'<label for="iuranBayarPaketSaya" class="form-label fw-bold">Tagihan yang akan dibayar</label><select id="iuranBayarPaketSaya" class="form-select mb-2">'+opsiMarkup+'</select><button type="button" id="btnAjukanBayarTempat" class="btn btn-success w-100">Ajukan Bayar di Tempat</button>':tanpaTagihan)+'</div></div>' +
+                    '<div class="mt-3"><strong class="d-block mb-2">Status permohonan pembayaran Anda</strong>'+(permohonanHtml||'<p class="small text-muted mb-0">Belum ada permohonan pembayaran.</p>')+'</div>';
                 document.getElementById('btnAjukanBayarTempat')?.addEventListener('click',window.ajukanPembayaranDiTempat);
                 document.getElementById('btnAjukanBayarQRIS')?.addEventListener('click',window.ajukanPembayaranQRIS);
             }
-            document.getElementById('iuranTunggakanSaya').innerHTML=lama.length ? `<div class="table-responsive"><table class="table table-bordered align-middle mb-0"><thead><tr><th>Tahun ajaran</th><th>Semester belum lunas</th><th>Tunggakan</th></tr></thead><tbody>${lama.map(t=>`<tr><td>${esc(t.tahun)}</td><td>${t.semester.map(n=>'Semester '+n).join(' & ')}</td><td class="fw-bold text-danger">${rp(t.nominal)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="alert alert-success mb-0">Tidak ada tunggakan tahun lalu yang belum lunas dalam catatan guru.</div>';
-            document.getElementById('iuranTotalSaya').innerHTML=`Tagihan tahun ini yang belum dibayar: <strong>${rp(h.sisa)}</strong><br>Tunggakan tahun lalu: <strong>${rp(totalLama)}</strong><hr class="my-2">Total tagihan saat ini: <strong>${rp(h.sisa+totalLama)}</strong>`;
+            document.getElementById('iuranTunggakanSaya').innerHTML = lama.length
+                ? '<div class="table-responsive"><table class="table table-bordered align-middle mb-0"><thead><tr><th>Tahun ajaran</th><th>Semester belum lunas</th><th>Tunggakan</th></tr></thead><tbody>'+lama.map(t=>'<tr><td>'+esc(t.tahun)+'</td><td>'+t.semester.map(n=>'Semester '+n).join(' & ')+'</td><td class="fw-bold text-danger">'+rp(t.nominal)+'</td></tr>').join('')+'</tbody></table></div>'
+                : '<div class="alert alert-success mb-0">Tidak ada tunggakan tahun lalu yang belum lunas dalam catatan guru.</div>';
+            document.getElementById('iuranTotalSaya').innerHTML='Tagihan tahun ini yang belum dibayar: <strong>'+rp(h.sisa)+'</strong><br>Tunggakan tahun lalu: <strong>'+rp(totalLama)+'</strong><hr class="my-2">Total tagihan saat ini: <strong>'+rp(h.sisa+totalLama)+'</strong>';
         };
-
         window.renderPermohonanIuranTempat = function() {
             if(window.currentUserRole!=='guru')return;
             const box=document.getElementById('iuranPermohonanTempat');
@@ -10161,14 +10211,13 @@ ${JSON.stringify(data)}`;
                     if(!snap.exists())throw new Error('Data siswa tidak ditemukan.');
                     const data=snap.data(),h=window.iuranHitung(data,tahun);
                     if(semester.some(n=>!h.belum.includes(n)))throw new Error('Periode yang dipilih sudah dibayar, belum jatuh tempo, atau bukan tagihan yang tercatat. Perbarui halaman iuran.');
-                    const nominal=semester.reduce((sum,n)=>sum+window.iuranNominalPerSemester(data,tahun,n),0);
-                    if(nominal<=0)throw new Error('Nominal tagihan Rp0. Tidak perlu mengajukan pembayaran.');
+                    const nominal_per_semester=Object.fromEntries(semester.map(n=>[String(n),n===1?h.sisaSemester1:h.sisaSemester2]));
+                    const nominal=Object.values(nominal_per_semester).reduce((sum,n)=>sum+Number(n||0),0);
+                    if(nominal<=0)throw new Error('Sisa tagihan Rp0. Tidak perlu mengajukan pembayaran.');
                     const lama=Array.isArray(data.iuran_permohonan_pembayaran)?data.iuran_permohonan_pembayaran:[];
-                    const bentrok=lama.some(r=>r.status==='menunggu'&&r.tahun_ajaran===tahun&&(r.semester||[]).some(n=>semester.includes(n)));
+                    const bentrok=lama.some(r=>r.status==='menunggu'&&r.tahun_ajaran===tahun&&(r.semester||[]).some(n=>semester.includes(Number(n))));
                     if(bentrok)throw new Error('Sudah ada permohonan menunggu untuk periode tersebut.');
-                    const sudahBayar=(Array.isArray(data.iuran_pembayaran)?data.iuran_pembayaran:[]).some(r=>!r.dibatalkan&&r.tahun_ajaran===tahun&&(r.semester||[]).some(n=>semester.includes(n)));
-                    if(sudahBayar)throw new Error('Periode tersebut sudah dibayar.');
-                    tx.update(ref,{iuran_permohonan_pembayaran:[...lama,{id,tahun_ajaran:tahun,semester,nominal,metode:'di_tempat',status:'menunggu',diajukan_pada:new Date().toISOString(),diajukan_oleh:sid}]});
+                    tx.update(ref,{iuran_permohonan_pembayaran:[...lama,{id,tahun_ajaran:tahun,semester,nominal,nominal_per_semester,metode:'di_tempat',status:'menunggu',diajukan_pada:new Date().toISOString(),diajukan_oleh:sid}]});
                 });
                 await window.muatIuran();window.iuranPesan('Permohonan pembayaran di tempat berhasil dikirim. Tagihan belum lunas sampai guru/bendahara mengonfirmasi uang diterima.');
             }catch(e){window.iuranPesan('Permohonan tidak berhasil dikirim: '+(e?.message||'Kesalahan tidak diketahui.'),true);}
@@ -10248,14 +10297,13 @@ ${JSON.stringify(data)}`;
                     if(!snap.exists())throw new Error('Data siswa tidak ditemukan.');
                     const data=snap.data(),h=window.iuranHitung(data,tahun);
                     if(semester.some(n=>!h.belum.includes(n)))throw new Error('Periode yang dipilih sudah dibayar, belum jatuh tempo, atau bukan tagihan yang tercatat. Perbarui halaman iuran.');
-                    const nominal=semester.reduce((sum,n)=>sum+window.iuranNominalPerSemester(data,tahun,n),0);
-                    if(nominal<=0)throw new Error('Nominal tagihan Rp0. Tidak perlu mengajukan pembayaran.');
+                    const nominal_per_semester=Object.fromEntries(semester.map(n=>[String(n),n===1?h.sisaSemester1:h.sisaSemester2]));
+                    const nominal=Object.values(nominal_per_semester).reduce((sum,n)=>sum+Number(n||0),0);
+                    if(nominal<=0)throw new Error('Sisa tagihan Rp0. Tidak perlu mengajukan pembayaran.');
                     const lama=Array.isArray(data.iuran_permohonan_pembayaran)?data.iuran_permohonan_pembayaran:[];
-                    const bentrok=lama.some(r=>r.status==='menunggu'&&r.tahun_ajaran===tahun&&(r.semester||[]).some(n=>semester.includes(n)));
+                    const bentrok=lama.some(r=>r.status==='menunggu'&&r.tahun_ajaran===tahun&&(r.semester||[]).some(n=>semester.includes(Number(n))));
                     if(bentrok)throw new Error('Sudah ada permohonan menunggu untuk periode tersebut.');
-                    const sudahBayar=(Array.isArray(data.iuran_pembayaran)?data.iuran_pembayaran:[]).some(r=>!r.dibatalkan&&r.tahun_ajaran===tahun&&(r.semester||[]).some(n=>semester.includes(n)));
-                    if(sudahBayar)throw new Error('Periode tersebut sudah dibayar.');
-                    const updated=[...lama,{id,tahun_ajaran:tahun,semester,nominal,metode:'qris',bukti,status:'menunggu',diajukan_pada:new Date().toISOString(),diajukan_oleh:sid}];
+                    const updated=[...lama,{id,tahun_ajaran:tahun,semester,nominal,nominal_per_semester,metode:'qris',bukti,status:'menunggu',diajukan_pada:new Date().toISOString(),diajukan_oleh:sid}];
                     if(new TextEncoder().encode(JSON.stringify({...data,iuran_permohonan_pembayaran:updated})).length>800000)throw new Error('Arsip siswa mendekati batas penyimpanan. Hubungi guru untuk mengarsipkan bukti lama.');
                     tx.update(ref,{iuran_permohonan_pembayaran:updated});
                 });
@@ -10279,11 +10327,10 @@ ${JSON.stringify(data)}`;
                     if(!req||req.status!=='menunggu')throw new Error('Permohonan tidak ditemukan atau sudah diproses. Muat ulang data.');
                     const tahun=req.tahun_ajaran,semester=Array.isArray(req.semester)?req.semester:[],h=window.iuranHitung(data,tahun);
                     if(!semester.length||semester.some(n=>!h.belum.includes(n)))throw new Error('Periode ini sudah dibayar atau tidak lagi termasuk tagihan yang belum lunas. Periksa rekap sebelum konfirmasi.');
-                    const nominal=semester.reduce((sum,n)=>sum+window.iuranNominalPerSemester(data,tahun,n),0);
-                    if(nominal<=0||nominal!==Number(req.nominal))throw new Error('Nominal tagihan telah berubah sejak permohonan dibuat. Minta siswa memperbarui permohonannya sebelum menerima pembayaran.');
+                    const nominal_per_semester=Object.fromEntries(semester.map(n=>[String(n),n===1?h.sisaSemester1:h.sisaSemester2]));
+                    const nominal=Object.values(nominal_per_semester).reduce((sum,n)=>sum+Number(n||0),0);
+                    if(nominal<=0||nominal!==Number(req.nominal))throw new Error('Sisa tagihan telah berubah sejak permohonan dibuat. Minta siswa memperbarui permohonannya sebelum menerima pembayaran.');
                     const pembayaran=Array.isArray(data.iuran_pembayaran)?data.iuran_pembayaran:[];
-                    if(pembayaran.some(p=>!p.dibatalkan&&p.tahun_ajaran===tahun&&(p.semester||[]).map(Number).some(n=>semester.includes(n))))throw new Error('Periode tersebut sudah tercatat lunas.');
-                    const nominal_per_semester=Object.fromEntries(semester.map(n=>[String(n),window.iuranNominalPerSemester(data,tahun,n)]));
                     const now=new Date(),tanggal=String(now.getFullYear())+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0'),waktu=new Date().toISOString();
                     const metode=req.metode==='qris'?'qris':'di_tempat';
                     const catatan=metode==='qris'?'Pembayaran QRIS DANA Bisnis • Referensi '+(req.pembacaan_ai?.referensi||req.referensi_transaksi||'Belum terbaca')+' • Permohonan '+requestId:'Pembayaran di tempat • Permohonan '+requestId;
@@ -10354,12 +10401,41 @@ ${JSON.stringify(data)}`;
             } catch(e) { window.iuranPesan('Nominal tidak tersimpan: '+(e?.message || 'Kesalahan tidak diketahui.'),true); }
             finally { window.iuranSedangSimpan=false; btn.disabled=false; }
         };
+        window.previewCicilanIuran = function() {
+            const info = document.getElementById('iuranManualBayarInfo');
+            const input = document.getElementById('iuranNominalPreview');
+            if (!input) return;
+            const sid = document.getElementById('iuranSiswa')?.value;
+            const paket = document.getElementById('iuranPaket')?.value || '1';
+            const tahun = window.iuranTahunPilihan();
+            const siswa = window.iuranData.find(s=>s.id===sid);
+            if (!siswa || !window.iuranTahunValid(tahun)) {
+                if (info) info.textContent='Pilih siswa dan periode pembayaran terlebih dahulu.';
+                return;
+            }
+            const maksimum = window.iuranSisaPaketNominal(siswa,tahun,paket);
+            const nominal = Number(input.value);
+            if (!Number.isSafeInteger(nominal) || nominal <= 0) {
+                if (info) info.textContent='Masukkan nominal uang yang benar-benar diterima (minimal Rp1).';
+            } else if (nominal > maksimum) {
+                if (info) info.textContent='Nominal melebihi sisa tagihan '+window.iuranRupiah(maksimum)+'. Kurangi nominal pembayaran.';
+            } else {
+                const sisa = maksimum-nominal;
+                if (info) info.textContent = sisa > 0
+                    ? 'Pembayaran sebagian: '+window.iuranRupiah(nominal)+'. Sisa tagihan untuk periode yang dipilih: '+window.iuranRupiah(sisa)+'.'
+                    : 'Nominal ini melunasi seluruh sisa tagihan pada periode yang dipilih.';
+            }
+        };
         window.updatePreviewNominalIuran = function() {
             const preview=document.getElementById('iuranNominalPreview');
             if (!preview) return;
-            const sid=document.getElementById('iuranSiswa')?.value, paket=document.getElementById('iuranPaket')?.value || '1', tahun=window.iuranTahunPilihan();
+            const sid=document.getElementById('iuranSiswa')?.value;
+            const paket=document.getElementById('iuranPaket')?.value || '1';
+            const tahun=window.iuranTahunPilihan();
             const siswa=window.iuranData.find(s=>s.id===sid);
-            preview.value=window.iuranRupiah(window.iuranPaketNominal(siswa,tahun,paket));
+            const nominal=siswa ? window.iuranSisaPaketNominal(siswa,tahun,paket) : window.iuranPaketNominal(null,tahun,paket);
+            preview.value=String(nominal);
+            window.previewCicilanIuran();
         };
         window.updatePreviewTunggakanIuran = function() {
             const siswa=window.iuranData.find(s=>s.id===document.getElementById('iuranTunggakanSiswa')?.value);
@@ -10416,7 +10492,10 @@ ${JSON.stringify(data)}`;
                     let badge, kelas;
                     if (nominal === 0) { badge = 'Tidak ada iuran'; kelas = 'text-bg-light border text-muted'; }
                     else if (lunas) { badge = 'Lunas'; kelas = 'text-bg-success'; }
-                    else if (ditagih) {
+                    else if ((n===1 ? h.terbayarSemester1 : h.terbayarSemester2) > 0) {
+                        badge = 'Sebagian dibayar';
+                        kelas = 'text-bg-warning';
+                    } else if (ditagih) {
                         badge = h.historis || n < h.semesterAktif ? 'Tunggakan' : 'Tagihan';
                         kelas = 'text-bg-danger';
                     } else { badge = 'Belum ditagih'; kelas = 'text-bg-light border text-muted'; }
@@ -10476,35 +10555,104 @@ ${JSON.stringify(data)}`;
         };
         window.simpanIuran = async function() {
             if (window.currentUserRole !== 'guru' || window.iuranSedangSimpan) return;
-            const sid = document.getElementById('iuranSiswa').value, tahun = window.iuranTahunPilihan(), paket = document.getElementById('iuranPaket').value;
-            const tanggal = document.getElementById('iuranTanggal').value, catatan = document.getElementById('iuranCatatan').value.trim();
-            if (!sid || !window.iuranTahunValid(tahun) || !['1','2','12'].includes(paket) || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {window.iuranPesan('Lengkapi siswa, tahun ajaran, periode dan tanggal pembayaran.',true); return;}
-            const now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-            if (tanggal > today) {window.iuranPesan('Tanggal pembayaran tidak boleh di masa depan.',true); return;}
-            const semester = paket === '12' ? [1,2] : [Number(paket)];
-            let nominal = 0;
-            window.iuranSedangSimpan=true; document.getElementById('iuranSimpan').disabled=true;
+            const sid = document.getElementById('iuranSiswa').value;
+            const tahun = window.iuranTahunPilihan();
+            const paket = document.getElementById('iuranPaket').value;
+            const tanggal = document.getElementById('iuranTanggal').value;
+            const catatan = document.getElementById('iuranCatatan').value.trim();
+            const nominalInput = Number(document.getElementById('iuranNominalPreview')?.value);
+            if (!sid || !window.iuranTahunValid(tahun) || !['1','2','12'].includes(paket) || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
+                window.iuranPesan('Lengkapi siswa, tahun ajaran, periode, nominal, dan tanggal pembayaran.',true);
+                return;
+            }
+            if (!Number.isSafeInteger(nominalInput) || nominalInput <= 0) {
+                window.iuranPesan('Masukkan nominal pembayaran berupa angka bulat lebih dari Rp0.',true);
+                return;
+            }
+            const now = new Date();
+            const today = String(now.getFullYear())+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
+            if (tanggal > today) {
+                window.iuranPesan('Tanggal pembayaran tidak boleh di masa depan.',true);
+                return;
+            }
+            const diminta = paket==='12' ? [1,2] : [Number(paket)];
+            let nominalTersimpan = 0;
+            let sisaSetelahBayar = 0;
+            const btn = document.getElementById('iuranSimpan');
+            window.iuranSedangSimpan = true;
+            btn.disabled = true;
             const id = 'IUR-'+crypto.randomUUID();
             try {
                 await runTransaction(db,async tx => {
-                    const refSiswa=doc(db,'siswa',sid), snap=await tx.get(refSiswa);
+                    const refSiswa=doc(db,'siswa',sid);
+                    const snap=await tx.get(refSiswa);
                     if (window.currentUserRole !== 'guru') throw new Error('Sesi guru telah berakhir.');
                     if (!snap.exists()) throw new Error('Siswa tidak ditemukan.');
                     const data=snap.data();
                     const h=window.iuranHitung(data,tahun);
-                    if (semester.some(n => !h.belum.includes(n))) throw new Error('Periode yang dipilih sudah lunas atau belum menjadi tagihan. Perbarui data dan pilih hanya tunggakan aktif.');
-                    const nominal_per_semester = Object.fromEntries(semester.map(n => [String(n),window.iuranNominalPerSemester(data,tahun,n)]));
-                    nominal = Object.values(nominal_per_semester).reduce((sum,n) => sum + Number(n || 0),0);
-                    if (nominal <= 0) throw new Error('Nominal iuran untuk periode ini Rp0. Tidak perlu mencatat pembayaran.');
-                    if (data.status_sekolah === 'lulus' && !(h.historis && semester.every(n=>h.belum.includes(n)))) throw new Error('Untuk siswa lulus, catat tunggakan tahun lalu terlebih dahulu, lalu pilih periode tunggakannya.');
-                    const lama=Array.isArray(data.iuran_pembayaran) ? data.iuran_pembayaran : [];
-                    if (lama.some(p => !p.dibatalkan && p.tahun_ajaran === tahun && semester.some(n => (p.semester || []).map(Number).includes(n)))) throw new Error('Periode ini sudah dibayar. Pilih semester yang belum dibayar; untuk memperbaiki kesalahan, batalkan pencatatan lama terlebih dahulu.');
-                    tx.update(refSiswa,{iuran_pembayaran:[...lama,{id,tahun_ajaran:tahun,semester,nominal,nominal_per_semester,tanggal,catatan,dibuat_pada:new Date().toISOString(),dicatat_oleh:auth.currentUser?.email || auth.currentUser?.uid || 'guru',dibatalkan:false}]});
+                    const semester=diminta.filter(n=>h.belum.includes(n));
+                    if (!semester.length || (paket!=='12' && semester.length!==diminta.length)) {
+                        throw new Error('Periode yang dipilih sudah lunas atau belum menjadi tagihan. Pilih semester yang masih memiliki sisa.');
+                    }
+                    const permohonanMenunggu=Array.isArray(data.iuran_permohonan_pembayaran)?data.iuran_permohonan_pembayaran:[];
+                    if (permohonanMenunggu.some(r=>r.status==='menunggu' && r.tahun_ajaran===tahun && (r.semester||[]).some(n=>semester.includes(Number(n))))) {
+                        throw new Error('Masih ada permohonan pembayaran orang tua yang menunggu konfirmasi untuk semester ini. Konfirmasi atau tolak permohonan tersebut terlebih dahulu sebelum mencatat pembayaran manual.');
+                    }
+                    const saldoPerSemester = {
+                        1: h.sisaSemester1,
+                        2: h.sisaSemester2
+                    };
+                    const maksimum = semester.reduce((sum,n)=>sum+saldoPerSemester[n],0);
+                    if (nominalInput > maksimum) {
+                        throw new Error('Nominal yang dimasukkan ('+window.iuranRupiah(nominalInput)+') melebihi sisa tagihan ('+window.iuranRupiah(maksimum)+').');
+                    }
+                    let sisaAlokasi = nominalInput;
+                    const nominal_per_semester = {};
+                    semester.slice().sort((a,b)=>a-b).forEach(n => {
+                        if (sisaAlokasi <= 0) return;
+                        const alokasi = Math.min(saldoPerSemester[n],sisaAlokasi);
+                        if (alokasi > 0) {
+                            nominal_per_semester[String(n)] = alokasi;
+                            sisaAlokasi -= alokasi;
+                        }
+                    });
+                    if (sisaAlokasi > 0 || !Object.keys(nominal_per_semester).length) {
+                        throw new Error('Nominal pembayaran tidak dapat dialokasikan. Perbarui rekap lalu coba lagi.');
+                    }
+                    const semesterTercatat = Object.keys(nominal_per_semester).map(Number);
+                    nominalTersimpan = nominalInput;
+                    const saldoBaru = {
+                        1: Math.max(0,h.sisaSemester1-(nominal_per_semester['1']||0)),
+                        2: Math.max(0,h.sisaSemester2-(nominal_per_semester['2']||0))
+                    };
+                    sisaSetelahBayar = saldoBaru[1]+saldoBaru[2];
+                    const lama=Array.isArray(data.iuran_pembayaran)?data.iuran_pembayaran:[];
+                    tx.update(refSiswa,{
+                        iuran_pembayaran:[...lama,{
+                            id,
+                            tahun_ajaran:tahun,
+                            semester:semesterTercatat,
+                            nominal:nominalInput,
+                            nominal_per_semester,
+                            tanggal,
+                            catatan,
+                            dibuat_pada:new Date().toISOString(),
+                            dicatat_oleh:auth.currentUser?.email || auth.currentUser?.uid || 'guru',
+                            dibatalkan:false
+                        }]
+                    });
                 });
                 document.getElementById('iuranCatatan').value='';
-                await window.muatIuran(); window.iuranPesan('Pembayaran tersimpan: '+window.iuranRupiah(nominal)+'. Bukti: '+id);
-            } catch(e) {window.iuranPesan('Pembayaran tidak disimpan: '+e.message,true);}
-            finally {window.iuranSedangSimpan=false; document.getElementById('iuranSimpan').disabled=false;}
+                await window.muatIuran();
+                window.iuranPesan(
+                    'Pembayaran '+window.iuranRupiah(nominalTersimpan)+' berhasil dicatat. Sisa tagihan siswa: '+window.iuranRupiah(sisaSetelahBayar)+'. Bukti: '+id
+                );
+            } catch(e) {
+                window.iuranPesan('Pembayaran tidak disimpan: '+(e?.message || 'Kesalahan tidak diketahui.'),true);
+            } finally {
+                window.iuranSedangSimpan=false;
+                btn.disabled=false;
+            }
         };
         window.batalkanIuran = async function(sid,id) {
             if (window.currentUserRole !== 'guru' || window.iuranSedangSimpan) return;
@@ -10567,7 +10715,7 @@ ${JSON.stringify(data)}`;
                     const lama=Array.isArray(data.iuran_tunggakan)?data.iuran_tunggakan:[];
                     const baru=semester.filter(n=>!h.tunggakan.some(p=>p.semester.includes(n)) && window.iuranNominalPerSemester(data,tahun,n)>0);
                     if(!baru.length)throw new Error('Tidak ada nominal tunggakan yang perlu dicatat. Periksa nominal iuran atau gunakan tombol Catat pelunasan.');
-                    const nominal_per_semester=Object.fromEntries(baru.map(n=>[n,window.iuranNominalPerSemester(data,tahun,n)]));
+                    const nominal_per_semester=Object.fromEntries(baru.map(n=>[n,n===1?h.sisaSemester1:h.sisaSemester2]));
                     tx.update(refSiswa,{iuran_tunggakan:[...lama,{id,tahun_ajaran:tahun,semester:baru,nominal_per_semester,catatan,dibuat_pada:new Date().toISOString(),dicatat_oleh:auth.currentUser?.email || auth.currentUser?.uid || 'guru',dibatalkan:false}]});
                 });
                 document.getElementById('iuranTahun').value=tahun;
