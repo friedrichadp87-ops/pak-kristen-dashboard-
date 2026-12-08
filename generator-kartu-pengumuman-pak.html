@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#123d59">
+  <title>Generator Kartu Pengumuman & Data Siswa PAK</title>
+  <style>
+    :root {
+      --navy: #123d59;
+      --navy-deep: #0b2e45;
+      --blue: #1d6686;
+      --blue-soft: #eaf4f8;
+      --gold: #d9ad55;
+      --gold-soft: #f8f0dc;
+      --green: #4e806b;
+      --green-soft: #edf5ef;
+      --ink: #203341;
+      --muted: #697b86;
+      --line: #dce5e9;
+      --paper: #ffffff;
+      --bg: #f3f6f8;
+      --danger: #b54747;
+      --shadow: 0 14px 40px rgba(18, 61, 89, .09);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--bg);
+      min-height: 100vh;
+    }
+
+    button, input, select, textarea { font: inherit; }
+
+    .app-header {
+      color: #fff;
+      background: linear-gradient(118deg, var(--navy-deep), var(--navy) 58%, #286b7d);
+      padding: 25px 22px 28px;
+    }
+
+    .header-inner, .page {
+      width: min(1180px, calc(100% - 36px));
+      margin: 0 auto;
+    }
+
+    .brand-line {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+    }
+
+    .brand-mark {
+      width: 42px;
+      height: 42px;
+      flex: 0 0 42px;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(255,255,255,.36);
+      border-radius: 14px;
+      background: rgba(255,255,255,.1);
+    }
+
+    .brand-mark svg { width: 23px; height: 23px; }
+    .eyebrow { margin: 0 0 5px; font-size: 11px; letter-spacing: .16em; font-weight: 800; opacity: .75; text-transform: uppercase; }
+    .app-header h1 { margin: 0; font-size: clamp(21px, 3vw, 29px); line-height: 1.15; letter-spacing: -.03em; }
+    .app-header .subtitle { margin: 12px 0 0 55px; max-width: 690px; color: rgba(255,255,255,.78); font-size: 13px; line-height: 1.55; }
+
+    .page { padding: 25px 0 48px; }
+
+    .intro-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    .intro-row h2 { margin: 0 0 5px; font-size: 19px; letter-spacing: -.02em; }
+    .intro-row p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .status-pill {
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border: 1px solid #d6e6df;
+      background: #f0f7f2;
+      color: #3f735e;
+      border-radius: 99px;
+      padding: 7px 11px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #5d9b78; }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(360px, .95fr);
+      align-items: start;
+      gap: 20px;
+    }
+
+    .panel {
+      border: 1px solid #e3eaed;
+      border-radius: 18px;
+      background: var(--paper);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .panel-heading {
+      padding: 18px 20px 15px;
+      border-bottom: 1px solid #edf1f3;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .panel-heading h3 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
+    .panel-heading p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
+    .panel-body { padding: 19px 20px 21px; }
+
+    .section-label {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 4px 0 14px;
+      color: var(--navy);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+    }
+    .section-label::after { content: ""; height: 1px; flex: 1; background: #e8eef0; }
+    .section-label:not(:first-child) { margin-top: 23px; }
+
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+    .field { min-width: 0; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { display: block; margin: 0 0 6px; color: #405461; font-size: 11px; font-weight: 750; }
+    .field input, .field select, .field textarea {
+      display: block;
+      width: 100%;
+      min-height: 40px;
+      border: 1px solid #dce5e9;
+      outline: none;
+      border-radius: 9px;
+      background: #fff;
+      color: var(--ink);
+      padding: 9px 11px;
+      font-size: 12px;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .field textarea { min-height: 82px; resize: vertical; line-height: 1.5; }
+    .field input:focus, .field select:focus, .field textarea:focus {
+      border-color: #6b9bb0;
+      box-shadow: 0 0 0 3px rgba(29,102,134,.1);
+    }
+    .hint { display: block; color: #82919a; margin-top: 5px; font-size: 10px; line-height: 1.4; }
+
+    .student-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+    .btn {
+      border: 0;
+      border-radius: 9px;
+      min-height: 37px;
+      padding: 9px 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 750;
+      transition: transform .12s, background .12s, box-shadow .12s;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary { background: var(--navy); color: #fff; box-shadow: 0 5px 12px rgba(18,61,89,.14); }
+    .btn-primary:hover { background: #0e344e; }
+    .btn-secondary { background: #edf4f6; color: var(--navy); }
+    .btn-secondary:hover { background: #e3eef2; }
+    .btn-quiet { background: #fff; border: 1px solid #dce5e9; color: #536671; }
+    .btn-quiet:hover { background: #f7fafb; }
+    .btn-danger { background: #fff1f0; color: var(--danger); }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+    .student-list { display: grid; gap: 10px; }
+    .student-item {
+      padding: 12px;
+      border: 1px solid #e4ebee;
+      border-radius: 12px;
+      background: #fbfcfd;
+    }
+    .student-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .student-item-title { font-size: 11px; color: var(--navy); font-weight: 800; }
+    .student-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(85px, .7fr); gap: 9px; }
+    .student-grid .wide { grid-column: 1 / -1; }
+    .student-grid label { display: block; margin-bottom: 5px; color: #657680; font-size: 10px; font-weight: 700; }
+    .student-grid input { width: 100%; height: 36px; padding: 7px 9px; border: 1px solid #dce5e9; border-radius: 8px; background: #fff; outline: none; font-size: 11px; }
+    .student-grid input:focus { border-color: #6b9bb0; box-shadow: 0 0 0 2px rgba(29,102,134,.09); }
+    .student-item-bottom { display: flex; justify-content: flex-end; margin-top: 8px; }
+    .text-button { background: transparent; border: 0; padding: 4px 2px; color: var(--danger); cursor: pointer; font-size: 10px; font-weight: 700; }
+
+    .preview-panel { position: sticky; top: 16px; }
+    .preview-panel .panel-body { padding: 18px 20px 20px; }
+    .preview-topline { display: flex; justify-content: space-between; align-items: center; margin-bottom: 13px; gap: 10px; }
+    .preview-topline span { color: var(--muted); font-size: 11px; }
+    .ratio-tag { padding: 5px 8px; border-radius: 99px; background: var(--gold-soft); color: #86672d !important; font-weight: 800; }
+    .preview-stage { width: 100%; display: flex; justify-content: center; overflow: hidden; }
+
+    /* Kartu dibuat berukuran 4:5. Saat diunduh, kartu dirender ulang pada 540 x 675 px lalu diperbesar 2x. */
+    .poster-card {
+      position: relative;
+      isolation: isolate;
+      width: 100%;
+      max-width: 540px;
+      aspect-ratio: 4 / 5;
+      overflow: hidden;
+      padding: 5.3% 6.1%;
+      display: flex;
+      flex-direction: column;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 95% 6%, rgba(217,173,85,.18), transparent 26%),
+        radial-gradient(circle at 0% 100%, rgba(29,102,134,.08), transparent 28%),
+        linear-gradient(145deg, #fff 0%, #fbfdfe 62%, #f3f8f7 100%);
+      border: 1px solid rgba(18,61,89,.1);
+      border-radius: 15px;
+      box-shadow: 0 12px 30px rgba(18,61,89,.13);
+    }
+    .poster-card::before, .poster-card::after { content: ""; position: absolute; z-index: -1; border: 1px solid rgba(217,173,85,.35); border-radius: 50%; pointer-events: none; }
+    .poster-card::before { width: 210px; height: 210px; right: -125px; top: -127px; }
+    .poster-card::after { width: 150px; height: 150px; right: -94px; top: -91px; }
+    .poster-top { display: flex; align-items: center; gap: 11px; padding-bottom: 12px; border-bottom: 1px solid rgba(18,61,89,.13); }
+    .poster-emblem { width: 39px; height: 39px; flex: 0 0 39px; display: grid; place-items: center; border-radius: 12px; color: white; background: linear-gradient(145deg, var(--navy), #27718a); box-shadow: 0 5px 10px rgba(18,61,89,.15); }
+    .poster-emblem svg { width: 22px; height: 22px; }
+    .poster-brand { min-width: 0; }
+    .poster-brand small { display: block; margin-bottom: 3px; color: var(--green); font-size: clamp(7px, 1.3vw, 10px); font-weight: 850; letter-spacing: .15em; }
+    .poster-brand strong { display: block; color: var(--navy); font-size: clamp(12px, 2.1vw, 16px); line-height: 1.1; letter-spacing: -.025em; }
+    .poster-kicker { margin: auto 0 5px; color: #a17b35; font-size: clamp(7px, 1.35vw, 10px); letter-spacing: .16em; font-weight: 850; text-transform: uppercase; }
+    .poster-title { margin: 0; color: var(--navy-deep); font-size: clamp(20px, 4.3vw, 31px); line-height: 1.12; letter-spacing: -.045em; overflow-wrap: anywhere; }
+    .poster-subtitle { margin: 8px 0 13px; color: #627681; font-size: clamp(8px, 1.6vw, 11px); line-height: 1.45; }
+    .event-strip { display: grid; grid-template-columns: 1.1fr .9fr; gap: 8px; margin-bottom: 13px; }
+    .event-cell { min-width: 0; padding: 9px 10px; border: 1px solid rgba(29,102,134,.1); border-radius: 9px; background: rgba(234,244,248,.82); }
+    .event-cell small { display: block; margin-bottom: 4px; color: #62808e; font-size: clamp(6px, 1.1vw, 8px); font-weight: 850; letter-spacing: .1em; text-transform: uppercase; }
+    .event-cell strong { display: block; color: var(--navy); font-size: clamp(8px, 1.55vw, 11px); line-height: 1.3; overflow-wrap: anywhere; }
+    .poster-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+    .poster-section-heading strong { color: var(--navy); font-size: clamp(9px, 1.7vw, 12px); }
+    .poster-section-heading span { color: #7b8b93; font-size: clamp(7px, 1.15vw, 9px); }
+    .student-table-wrap { min-height: 0; overflow: hidden; border: 1px solid rgba(18,61,89,.11); border-radius: 9px; background: rgba(255,255,255,.88); }
+    .poster-student-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 31px; padding: 6px 9px; border-bottom: 1px solid #edf1f2; }
+    .poster-student-row:last-child { border-bottom: 0; }
+    .poster-student-main { min-width: 0; }
+    .poster-student-name { display: block; color: #243d4c; font-size: clamp(8px, 1.5vw, 11px); font-weight: 800; overflow-wrap: anywhere; }
+    .poster-student-class { display: block; margin-top: 2px; color: #82919a; font-size: clamp(6px, 1.1vw, 8px); }
+    .poster-student-value { max-width: 145px; padding: 5px 7px; border-radius: 7px; color: #3f735e; background: var(--green-soft); text-align: right; font-size: clamp(7px, 1.25vw, 9px); font-weight: 800; overflow-wrap: anywhere; }
+    .poster-empty { padding: 15px 10px; color: #82919a; text-align: center; font-size: 9px; }
+    .poster-overflow { margin: 6px 2px 0; color: #73858f; font-size: clamp(6px, 1vw, 8px); font-style: italic; }
+    .parent-note { margin-top: auto; padding: 9px 10px; border-left: 3px solid var(--gold); border-radius: 0 8px 8px 0; background: rgba(248,240,220,.68); }
+    .parent-note small { display: block; margin-bottom: 4px; color: #947335; font-size: clamp(6px, 1.1vw, 8px); font-weight: 850; letter-spacing: .1em; text-transform: uppercase; }
+    .parent-note p { margin: 0; color: #5e625b; font-size: clamp(7px, 1.3vw, 9px); line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
+    .poster-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; margin-top: 9px; border-top: 1px solid rgba(18,61,89,.13); }
+    .poster-footer strong { color: var(--navy); font-family: Georgia, serif; font-size: clamp(9px, 1.7vw, 12px); font-style: italic; }
+    .poster-footer span { color: #8a989e; font-size: clamp(6px, 1.05vw, 8px); letter-spacing: .04em; text-align: right; }
+
+    .action-stack { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 16px; }
+    .action-stack .btn { min-height: 43px; font-size: 11px; }
+    .action-stack .btn-primary { grid-column: 1 / -1; }
+    .privacy-note { margin: 12px 0 0; color: #7e8d95; font-size: 10px; line-height: 1.5; }
+    .privacy-note strong { color: #546975; }
+    .toast {
+      position: fixed;
+      z-index: 1000;
+      right: 20px;
+      bottom: 20px;
+      max-width: min(390px, calc(100vw - 40px));
+      padding: 12px 15px;
+      border-radius: 10px;
+      color: #fff;
+      background: #183f55;
+      box-shadow: 0 9px 25px rgba(0,0,0,.2);
+      font-size: 12px;
+      line-height: 1.45;
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity .2s, transform .2s;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.error { background: #963f3f; }
+    .footer-help { margin: 18px 2px 0; color: #809098; font-size: 10px; line-height: 1.55; }
+
+    @media (max-width: 900px) {
+      .workspace { grid-template-columns: minmax(0, 1fr); }
+      .preview-panel { position: static; }
+      .preview-stage .poster-card { width: min(100%, 540px); }
+      .poster-brand small { font-size: 9px; }
+      .poster-brand strong { font-size: 15px; }
+      .poster-title { font-size: clamp(22px, 5vw, 31px); }
+      .poster-subtitle { font-size: 10px; }
+      .event-cell small { font-size: 8px; }
+      .event-cell strong { font-size: 10px; }
+      .poster-section-heading strong { font-size: 11px; }
+      .poster-section-heading span { font-size: 8px; }
+      .poster-student-name { font-size: 10px; }
+      .poster-student-class { font-size: 8px; }
+      .poster-student-value { font-size: 8px; }
+      .parent-note small { font-size: 8px; }
+      .parent-note p { font-size: 9px; }
+      .poster-footer strong { font-size: 11px; }
+    }
+    @media (max-width: 560px) {
+      .header-inner, .page { width: min(100% - 24px, 1180px); }
+      .app-header { padding: 20px 12px 22px; }
+      .app-header .subtitle { margin-left: 0; }
+      .intro-row { align-items: flex-start; flex-direction: column; }
+      .panel-heading { padding: 16px; }
+      .panel-body { padding: 16px; }
+      .form-grid { grid-template-columns: 1fr; }
+      .field.full { grid-column: auto; }
+      .student-grid { grid-template-columns: 1fr 100px; }
+      .preview-panel .panel-body { padding: 14px; }
+      .poster-card { border-radius: 10px; }
+      .action-stack { grid-template-columns: 1fr; }
+      .action-stack .btn-primary { grid-column: auto; }
+    }
+  </style>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-line">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 3v18M6 8h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M4 20h16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".65"/>
+          </svg>
+        </div>
+        <div>
+          <p class="eyebrow">Dashboard Pendidikan Agama Kristen</p>
+          <h1>Generator Kartu Pengumuman & Data Siswa</h1>
+        </div>
+      </div>
+      <p class="subtitle">Susun informasi kegiatan dan ringkasan perkembangan siswa menjadi kartu gambar yang rapi untuk dibagikan kepada orang tua melalui WhatsApp.</p>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="intro-row">
+      <div>
+        <h2>Buat kartu informasi</h2>
+        <p>Isi informasi di sebelah kiri. Pratinjau kartu akan diperbarui secara otomatis.</p>
+      </div>
+      <div class="status-pill"><span class="status-dot"></span> Siap dibuat dan dibagikan manual</div>
+    </div>
+
+    <div class="workspace">
+      <section class="panel" aria-labelledby="formTitle">
+        <div class="panel-heading">
+          <div>
+            <h3 id="formTitle">Isi informasi kartu</h3>
+            <p>Kolom bertanda * disarankan untuk diisi.</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="section-label">Informasi kegiatan</div>
+          <div class="form-grid">
+            <div class="field full">
+              <label for="announcementTitle">Judul pengumuman / kegiatan *</label>
+              <input id="announcementTitle" type="text" maxlength="90" value="Laporan Perkembangan & Jadwal PAK" placeholder="Contoh: Laporan Perkembangan & Jadwal PAK">
+            </div>
+            <div class="field">
+              <label for="eventDate">Tanggal *</label>
+              <input id="eventDate" type="date">
+            </div>
+            <div class="field">
+              <label for="eventTime">Waktu</label>
+              <input id="eventTime" type="time" value="10:00">
+            </div>
+            <div class="field full">
+              <label for="eventPlace">Tempat / keterangan kegiatan</label>
+              <input id="eventPlace" type="text" maxlength="90" placeholder="Contoh: Ruang kelas Sekolah Minggu">
+            </div>
+          </div>
+
+          <div class="section-label">Informasi siswa</div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="displayMode">Tampilan kartu</label>
+              <select id="displayMode">
+                <option value="summary">Daftar ringkasan beberapa siswa</option>
+                <option value="single">Satu siswa saja</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="achievementType">Jenis informasi siswa</label>
+              <select id="achievementType">
+                <option value="Status kehadiran">Status kehadiran</option>
+                <option value="Nilai aktivitas">Nilai aktivitas</option>
+                <option value="Ayat hafalan">Ayat hafalan</option>
+                <option value="Capaian belajar">Capaian belajar</option>
+              </select>
+            </div>
+            <div class="field full" id="singleSelectField" hidden>
+              <label for="singleStudent">Pilih siswa yang ditampilkan</label>
+              <select id="singleStudent"></select>
+            </div>
+          </div>
+
+          <div class="student-tools" style="margin-top:13px">
+            <button type="button" class="btn btn-secondary" id="addStudentBtn">＋ Tambah siswa</button>
+            <button type="button" class="btn btn-quiet" id="importDashboardBtn">↧ Impor dari Data Siswa Dashboard</button>
+          </div>
+          <div id="studentList" class="student-list" aria-live="polite"></div>
+          <small class="hint">Data yang diimpor hanya dibaca dari memori halaman jika variabel <code>window.dataSiswaRekap</code> tersedia. Anda tetap dapat mengubah nama, kelas, dan capaian sebelum membuat gambar.</small>
+
+          <div class="section-label">Pesan untuk orang tua</div>
+          <div class="form-grid">
+            <div class="field full">
+              <label for="parentMessage">Catatan / pesan</label>
+              <textarea id="parentMessage" maxlength="450" placeholder="Tuliskan informasi penting, perlengkapan yang perlu dibawa, atau tindak lanjut untuk orang tua.">Mohon dukungan orang tua untuk mendampingi anak mengulang materi dan ayat hafalan di rumah. Terima kasih atas perhatian dan kerja samanya.</textarea>
+            </div>
+          </div>
+          <p class="footer-help">Tips: untuk menjaga privasi anak, bagikan informasi perkembangan individual hanya kepada orang tua atau wali yang berkepentingan.</p>
+        </div>
+      </section>
+
+      <section class="panel preview-panel" aria-labelledby="previewTitle">
+        <div class="panel-heading">
+          <div>
+            <h3 id="previewTitle">Pratinjau kartu pengumuman</h3>
+            <p>Desain vertikal, sesuai untuk dibagikan di WhatsApp.</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="preview-topline">
+            <span>Pratinjau langsung</span>
+            <span class="ratio-tag">Rasio 4:5 · PNG tajam</span>
+          </div>
+          <div class="preview-stage">
+            <article id="posterCapture" class="poster-card" aria-label="Pratinjau kartu pengumuman">
+              <div class="poster-top">
+                <div class="poster-emblem" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M12 3v18M6 8h12" stroke="white" stroke-width="2.2" stroke-linecap="round"/>
+                    <path d="M4 20h16" stroke="white" stroke-width="1.5" stroke-linecap="round" opacity=".7"/>
+                  </svg>
+                </div>
+                <div class="poster-brand">
+                  <small>INFORMASI PELAJAR</small>
+                  <strong>PAK · Pendidikan Agama Kristen</strong>
+                </div>
+              </div>
+              <p class="poster-kicker">Pengumuman & informasi</p>
+              <h2 class="poster-title" id="posterTitle">Laporan Perkembangan & Jadwal PAK</h2>
+              <p class="poster-subtitle" id="posterSubtitle">Informasi kegiatan dan perkembangan belajar anak.</p>
+              <div class="event-strip">
+                <div class="event-cell">
+                  <small>Hari & tanggal</small>
+                  <strong id="posterDate">Silakan pilih tanggal</strong>
+                </div>
+                <div class="event-cell">
+                  <small>Waktu</small>
+                  <strong id="posterTime">10.00 WIB</strong>
+                </div>
+              </div>
+              <div class="poster-section-heading">
+                <strong id="posterStudentHeading">Ringkasan siswa</strong>
+                <span id="posterAchievementLabel">Status kehadiran</span>
+              </div>
+              <div class="student-table-wrap" id="posterStudentList">
+                <div class="poster-empty">Data siswa akan tampil di sini.</div>
+              </div>
+              <p class="poster-overflow" id="posterOverflow" hidden></p>
+              <div class="parent-note">
+                <small>Catatan untuk orang tua</small>
+                <p id="posterMessage">Mohon dukungan orang tua untuk mendampingi anak mengulang materi dan ayat hafalan di rumah. Terima kasih atas perhatian dan kerja samanya.</p>
+              </div>
+              <div class="poster-footer">
+                <strong>Tuhan Yesus Memberkati</strong>
+                <span>BERSAMA BERTUMBUH DALAM IMAN</span>
+              </div>
+            </article>
+          </div>
+
+          <div class="action-stack">
+            <button type="button" class="btn btn-primary" id="downloadBtn">⇩ Unduh Gambar (PNG)</button>
+            <button type="button" class="btn btn-secondary" id="copyTextBtn">▣ Salin Teks Pengantar WA</button>
+            <button type="button" class="btn btn-quiet" id="resetBtn">↺ Atur ulang formulir</button>
+          </div>
+          <p class="privacy-note"><strong>Privasi:</strong> gambar tidak memuat PIN login, kode unik, atau tombol aksi Dashboard. Periksa kembali informasi siswa sebelum mengirimkannya ke grup WhatsApp.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- html2canvas digunakan untuk merender kartu menjadi gambar PNG. Memerlukan koneksi internet saat pertama kali dibuka. -->
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const $ = (id) => document.getElementById(id);
+      const state = { students: [], nextId: 1, toastTimer: null };
+      const MAX_PREVIEW_STUDENTS = 8;
+
+      const fields = [
+        'announcementTitle', 'eventDate', 'eventTime', 'eventPlace',
+        'displayMode', 'achievementType', 'singleStudent', 'parentMessage'
+      ];
+
+      function escapeText(value) {
+        return String(value == null ? '' : value).trim();
+      }
+
+      function showToast(message, isError) {
+        const toast = $('toast');
+        toast.textContent = message;
+        toast.classList.toggle('error', Boolean(isError));
+        toast.classList.add('show');
+        window.clearTimeout(state.toastTimer);
+        state.toastTimer = window.setTimeout(() => toast.classList.remove('show'), 3300);
+      }
+
+      function createStudent(data) {
+        const student = {
+          id: state.nextId++,
+          name: escapeText(data && data.name),
+          className: escapeText(data && data.className),
+          achievement: escapeText(data && data.achievement)
+        };
+        state.students.push(student);
+        renderStudentInputs();
+        updatePreview();
+      }
+
+      function removeStudent(id) {
+        if (state.students.length <= 1) {
+          showToast('Minimal sisakan satu baris siswa. Anda dapat mengosongkan isinya.', true);
+          return;
+        }
+        state.students = state.students.filter((student) => student.id !== id);
+        renderStudentInputs();
+        updatePreview();
+      }
+
+      function makeField(labelText, value, key, studentId, placeholder) {
+        const wrapper = document.createElement('div');
+        const label = document.createElement('label');
+        const input = document.createElement('input');
+        label.textContent = labelText;
+        input.type = 'text';
+        input.value = value || '';
+        input.placeholder = placeholder || '';
+        input.maxLength = key === 'achievement' ? 80 : 70;
+        input.autocomplete = 'off';
+        input.addEventListener('input', () => {
+          const target = state.students.find((student) => student.id === studentId);
+          if (!target) return;
+          target[key] = input.value;
+          if (key === 'name' || key === 'className') refreshSingleStudentOptions();
+          updatePreview();
+        });
+        wrapper.append(label, input);
+        return wrapper;
+      }
+
+      function renderStudentInputs() {
+        const container = $('studentList');
+        container.replaceChildren();
+
+        state.students.forEach((student, index) => {
+          const card = document.createElement('div');
+          card.className = 'student-item';
+          const top = document.createElement('div');
+          top.className = 'student-item-top';
+          const title = document.createElement('span');
+          title.className = 'student-item-title';
+          title.textContent = 'Siswa ' + (index + 1);
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.className = 'text-button';
+          remove.textContent = 'Hapus';
+          remove.setAttribute('aria-label', 'Hapus siswa ' + (index + 1));
+          remove.addEventListener('click', () => removeStudent(student.id));
+          top.append(title, remove);
+
+          const grid = document.createElement('div');
+          grid.className = 'student-grid';
+          const nameField = makeField('Nama siswa', student.name, 'name', student.id, 'Nama lengkap siswa');
+          const classField = makeField('Kelas', student.className, 'className', student.id, 'Contoh: 3A');
+          const achievementField = makeField('Status / nilai / ayat hafalan', student.achievement, 'achievement', student.id, 'Contoh: Hadir · 85 · Mazmur 23:1');
+          achievementField.className = 'wide';
+          grid.append(nameField, classField, achievementField);
+          card.append(top, grid);
+          container.append(card);
+        });
+
+        refreshSingleStudentOptions();
+      }
+
+      function refreshSingleStudentOptions() {
+        const select = $('singleStudent');
+        const previous = select.value;
+        select.replaceChildren();
+        state.students.forEach((student, index) => {
+          const option = document.createElement('option');
+          option.value = String(student.id);
+          option.textContent = student.name.trim() || ('Siswa ' + (index + 1));
+          select.append(option);
+        });
+        if (state.students.some((student) => String(student.id) === previous)) select.value = previous;
+      }
+
+      function getVisibleStudents() {
+        if ($('displayMode').value === 'single') {
+          const chosen = state.students.find((student) => String(student.id) === $('singleStudent').value);
+          return chosen ? [chosen] : [];
+        }
+        return state.students;
+      }
+
+      function formatDate(dateValue) {
+        if (!dateValue) return 'Silakan pilih tanggal';
+        const parts = dateValue.split('-').map(Number);
+        if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part))) return 'Tanggal belum valid';
+        const date = new Date(parts[0], parts[1] - 1, parts[2]);
+        return new Intl.DateTimeFormat('id-ID', {
+          weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+        }).format(date);
+      }
+
+      function formatTime(timeValue) {
+        if (!timeValue) return 'Waktu menyusul';
+        return timeValue.replace(':', '.') + ' WIB';
+      }
+
+      function makePosterRow(student, index) {
+        const row = document.createElement('div');
+        row.className = 'poster-student-row';
+        const main = document.createElement('div');
+        main.className = 'poster-student-main';
+        const name = document.createElement('span');
+        name.className = 'poster-student-name';
+        name.textContent = student.name.trim() || ('Siswa ' + (index + 1));
+        const className = document.createElement('span');
+        className.className = 'poster-student-class';
+        className.textContent = student.className.trim() ? 'Kelas ' + student.className.trim() : 'Kelas belum diisi';
+        const value = document.createElement('span');
+        value.className = 'poster-student-value';
+        value.textContent = student.achievement.trim() || 'Belum diisi';
+        main.append(name, className);
+        row.append(main, value);
+        return row;
+      }
+
+      function updatePreview() {
+        const title = escapeText($('announcementTitle').value) || 'Pengumuman PAK';
+        const place = escapeText($('eventPlace').value);
+        const date = formatDate($('eventDate').value);
+        const time = formatTime($('eventTime').value);
+        const type = $('achievementType').value;
+        const message = escapeText($('parentMessage').value) || 'Terima kasih atas perhatian dan kerja sama orang tua.';
+        const visibleStudents = getVisibleStudents();
+
+        $('posterTitle').textContent = title;
+        $('posterSubtitle').textContent = place || 'Informasi kegiatan dan perkembangan belajar anak.';
+        $('posterDate').textContent = date;
+        $('posterTime').textContent = time;
+        $('posterAchievementLabel').textContent = type;
+        $('posterStudentHeading').textContent = $('displayMode').value === 'single' ? 'Informasi siswa' : 'Ringkasan siswa';
+        $('posterMessage').textContent = message;
+
+        const list = $('posterStudentList');
+        list.replaceChildren();
+        const shown = visibleStudents.slice(0, MAX_PREVIEW_STUDENTS);
+        if (shown.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'poster-empty';
+          empty.textContent = 'Data siswa akan tampil di sini.';
+          list.append(empty);
+        } else {
+          shown.forEach((student, index) => list.append(makePosterRow(student, index)));
+        }
+
+        const overflow = visibleStudents.length - shown.length;
+        const overflowEl = $('posterOverflow');
+        if (overflow > 0) {
+          overflowEl.hidden = false;
+          overflowEl.textContent = 'Menampilkan ' + shown.length + ' dari ' + visibleStudents.length + ' siswa. Untuk kartu lengkap, buat beberapa kartu berdasarkan kelompok kelas.';
+        } else {
+          overflowEl.hidden = true;
+          overflowEl.textContent = '';
+        }
+
+        $('singleSelectField').hidden = $('displayMode').value !== 'single';
+      }
+
+      function normalizeKey(key) {
+        return String(key || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      }
+
+      function pickObjectValue(obj, candidates) {
+        if (!obj || typeof obj !== 'object') return '';
+        const normalized = new Map(Object.keys(obj).map((key) => [normalizeKey(key), obj[key]]));
+        for (const candidate of candidates) {
+          const value = normalized.get(normalizeKey(candidate));
+          if (value !== undefined && value !== null && String(value).trim() !== '') return value;
+        }
+        return '';
+      }
+
+      function importDashboardStudents() {
+        let source = window.dataSiswaRekap;
+        // Mendukung halaman yang dibuka sebagai panel/iframe di dalam Dashboard yang sama.
+        if (!source && window.parent && window.parent !== window) {
+          try { source = window.parent.dataSiswaRekap; } catch (error) { /* Akses lintas-origin tidak diizinkan browser. */ }
+        }
+        if (!source && window.opener) {
+          try { source = window.opener.dataSiswaRekap; } catch (error) { /* Akses lintas-origin tidak diizinkan browser. */ }
+        }
+        if (!source) {
+          showToast('Data siswa Dashboard belum tersedia di halaman ini. Anda tetap dapat mengisi daftar secara manual.', true);
+          return;
+        }
+        if (!Array.isArray(source)) {
+          if (Array.isArray(source.data)) source = source.data;
+          else if (Array.isArray(source.students)) source = source.students;
+          else if (typeof source === 'object') source = Object.values(source).filter((item) => item && typeof item === 'object');
+        }
+        if (!Array.isArray(source) || source.length === 0) {
+          showToast('Belum ditemukan daftar siswa yang dapat diimpor dari Dashboard.', true);
+          return;
+        }
+
+        const imported = source.map((record) => {
+          const name = pickObjectValue(record, ['nama', 'nama siswa', 'nama_siswa', 'namaLengkap', 'nama_lengkap', 'studentName', 'name', 'NAMA_SISWA']);
+          const className = pickObjectValue(record, ['kelas', 'kelas siswa', 'kelas_siswa', 'tingkat', 'class', 'className', 'grade']);
+          const achievement = pickObjectValue(record, ['statusKehadiran', 'status_kehadiran', 'kehadiran', 'nilaiAktivitas', 'nilai_aktivitas', 'ayatHafalan', 'ayat_hafalan', 'capaian']);
+          return { name: String(name || '').trim(), className: String(className || '').trim(), achievement: String(achievement || '').trim() };
+        }).filter((student) => student.name);
+
+        if (imported.length === 0) {
+          showToast('Data Dashboard ditemukan, tetapi kolom nama siswa belum dikenali. Silakan input manual.', true);
+          return;
+        }
+
+        // Jika baris awal masih kosong, gantikan baris kosong tersebut dengan data hasil impor.
+        if (state.students.every((student) => !student.name && !student.className && !student.achievement)) {
+          state.students = [];
+        }
+        const existingNames = new Set(state.students.map((student) => student.name.toLowerCase()).filter(Boolean));
+        let added = 0;
+        imported.forEach((student) => {
+          if (!existingNames.has(student.name.toLowerCase())) {
+            state.students.push({ id: state.nextId++, ...student });
+            existingNames.add(student.name.toLowerCase());
+            added++;
+          }
+        });
+        renderStudentInputs();
+        updatePreview();
+        showToast(added ? added + ' data siswa berhasil ditambahkan. Periksa kembali kelas dan capaian.' : 'Tidak ada siswa baru. Nama yang sama tidak digandakan.');
+      }
+
+      function buildWhatsAppText() {
+        const title = escapeText($('announcementTitle').value) || 'Informasi PAK';
+        const date = formatDate($('eventDate').value);
+        const time = formatTime($('eventTime').value);
+        const place = escapeText($('eventPlace').value);
+        const message = escapeText($('parentMessage').value);
+        const allStudents = getVisibleStudents().filter((student) => student.name || student.className || student.achievement);
+        const students = allStudents.slice(0, MAX_PREVIEW_STUDENTS);
+        const lines = [
+          'Shalom, Bapak/Ibu Orang Tua/Wali Siswa.',
+          '',
+          '*' + title + '*',
+          'Hari/Tanggal: ' + date,
+          'Waktu: ' + time
+        ];
+        if (place) lines.push('Tempat/Keterangan: ' + place);
+        lines.push('');
+        if (students.length) {
+          lines.push('*Informasi Siswa (' + $('achievementType').value + '):*');
+          students.forEach((student, index) => {
+            const name = student.name || ('Siswa ' + (index + 1));
+            const className = student.className ? ' – Kelas ' + student.className : '';
+            const achievement = student.achievement ? '\n   ' + $('achievementType').value + ': ' + student.achievement : '';
+            lines.push((index + 1) + '. ' + name + className + achievement);
+          });
+          if (allStudents.length > students.length) {
+            lines.push('Catatan: kartu menampilkan ' + students.length + ' dari ' + allStudents.length + ' siswa.');
+          }
+          lines.push('');
+        }
+        if (message) {
+          lines.push('*Catatan:*');
+          lines.push(message);
+          lines.push('');
+        }
+        lines.push('Terima kasih atas perhatian dan kerja sama Bapak/Ibu.');
+        lines.push('*Tuhan Yesus Memberkati.*');
+        return lines.join('\n');
+      }
+
+      async function copyWhatsAppText() {
+        const text = buildWhatsAppText();
+        try {
+          if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            const temporary = document.createElement('textarea');
+            temporary.value = text;
+            temporary.setAttribute('readonly', '');
+            temporary.style.position = 'fixed';
+            temporary.style.opacity = '0';
+            document.body.append(temporary);
+            temporary.select();
+            const successful = document.execCommand('copy');
+            temporary.remove();
+            if (!successful) throw new Error('Clipboard tidak tersedia');
+          }
+          showToast('Teks pengantar WhatsApp berhasil disalin. Tempelkan sebagai caption pesan.');
+        } catch (error) {
+          showToast('Tidak dapat menyalin otomatis. Browser mungkin memblokir akses clipboard.', true);
+        }
+      }
+
+      function makeFileName() {
+        const title = escapeText($('announcementTitle').value) || 'pengumuman-pak';
+        const date = $('eventDate').value || new Date().toISOString().slice(0, 10);
+        const safeTitle = title.toLowerCase()
+          .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'pengumuman-pak';
+        return safeTitle + '-' + date + '.png';
+      }
+
+      async function downloadPoster() {
+        const button = $('downloadBtn');
+        if (typeof window.html2canvas !== 'function') {
+          showToast('Library html2canvas belum berhasil dimuat. Periksa koneksi internet lalu muat ulang halaman.', true);
+          return;
+        }
+
+        button.disabled = true;
+        const originalText = button.textContent;
+        button.textContent = 'Menyiapkan gambar…';
+        let renderNode = null;
+        try {
+          const source = $('posterCapture');
+          renderNode = source.cloneNode(true);
+          renderNode.id = 'posterCaptureForExport';
+          renderNode.style.width = '540px';
+          renderNode.style.maxWidth = 'none';
+          renderNode.style.height = '675px';
+          renderNode.style.aspectRatio = 'auto';
+          renderNode.style.position = 'fixed';
+          renderNode.style.left = '-10000px';
+          renderNode.style.top = '0';
+          renderNode.style.transform = 'none';
+          renderNode.style.margin = '0';
+          document.body.append(renderNode);
+
+          // Tunggu layout browser agar ukuran salinan kartu sudah stabil sebelum dirender.
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const canvas = await window.html2canvas(renderNode, {
+            scale: 2,
+            width: 540,
+            height: 675,
+            backgroundColor: '#ffffff',
+            useCORS: true,
+            allowTaint: false,
+            logging: false,
+            scrollX: 0,
+            scrollY: 0
+          });
+
+          const blob = await new Promise((resolve, reject) => {
+            canvas.toBlob((result) => result ? resolve(result) : reject(new Error('Gambar tidak dapat dibuat')), 'image/png');
+          });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = makeFileName();
+          document.body.append(link);
+          link.click();
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+          showToast('Gambar PNG berhasil dibuat (1080 × 1350 piksel) dan diunduh.');
+        } catch (error) {
+          console.error('Gagal membuat kartu PNG:', error);
+          showToast('Gagal membuat gambar. Muat ulang halaman dan coba lagi.', true);
+        } finally {
+          if (renderNode && renderNode.parentNode) renderNode.remove();
+          button.disabled = false;
+          button.textContent = originalText;
+        }
+      }
+
+      function setInitialDate() {
+        const today = new Date();
+        const localDate = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+        $('eventDate').value = localDate;
+      }
+
+      function resetForm() {
+        $('announcementTitle').value = 'Laporan Perkembangan & Jadwal PAK';
+        setInitialDate();
+        $('eventTime').value = '10:00';
+        $('eventPlace').value = '';
+        $('displayMode').value = 'summary';
+        $('achievementType').value = 'Status kehadiran';
+        $('parentMessage').value = 'Mohon dukungan orang tua untuk mendampingi anak mengulang materi dan ayat hafalan di rumah. Terima kasih atas perhatian dan kerja samanya.';
+        state.students = [];
+        state.nextId = 1;
+        createStudent({ name: '', className: '', achievement: '' });
+        $('displayMode').dispatchEvent(new Event('change'));
+        showToast('Formulir sudah diatur ulang.');
+      }
+
+      fields.forEach((id) => {
+        const element = $(id);
+        if (!element) return;
+        element.addEventListener('input', updatePreview);
+        element.addEventListener('change', updatePreview);
+      });
+
+      $('addStudentBtn').addEventListener('click', () => createStudent({ name: '', className: '', achievement: '' }));
+      $('importDashboardBtn').addEventListener('click', importDashboardStudents);
+      $('downloadBtn').addEventListener('click', downloadPoster);
+      $('copyTextBtn').addEventListener('click', copyWhatsAppText);
+      $('resetBtn').addEventListener('click', resetForm);
+      $('displayMode').addEventListener('change', updatePreview);
+      $('singleStudent').addEventListener('change', updatePreview);
+
+      setInitialDate();
+      createStudent({ name: '', className: '', achievement: '' });
+      updatePreview();
+    })();
+  </script>
+</body>
+</html>
