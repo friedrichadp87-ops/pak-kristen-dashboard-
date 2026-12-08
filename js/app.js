@@ -10557,10 +10557,22 @@ ${JSON.stringify(data)}`;
             if (!s) {box.textContent='Pilih siswa untuk melihat riwayat.'; return;}
             const esc = window._escapeHtml;
             const riwayat = window.iuranHitung(s,tahun).riwayat.slice().sort((a,b) => String(b.tanggal).localeCompare(String(a.tanggal)));
-            box.innerHTML = riwayat.map(p => `<div class="border rounded p-3 mb-2"><strong>${window.iuranRupiah(p.nominal)}</strong> • ${esc(p.tanggal)} • ${p.semester?.length === 2 ? '12 bulan / satu tahun ajaran' : '6 bulan / semester '+esc(p.semester?.[0])}<br><small>Bukti: ${esc(p.id)} • Metode: ${esc(p.metode === 'di_tempat' ? 'Bayar di Tempat' : (p.metode === 'qris' ? 'QRIS DANA Bisnis' : (p.metode || 'Dicatat guru')))} • ${esc(p.catatan || '')}</small>${p.dibatalkan ? `<div class="text-danger">Dibatalkan: ${esc(p.alasan_batal)} (${esc(p.dibatalkan_pada || '')})</div>` : guru ? '<div><button type="button" class="btn btn-outline-danger btn-sm mt-2" data-iuran-batal="'+esc(p.id)+'">Batalkan pencatatan</button></div>' : ''}</div>`).join('') || '<p>Belum ada pembayaran pada tahun ajaran ini.</p>';
+            box.innerHTML = riwayat.map(p => {
+                const aktif = !p.dibatalkan;
+                const metode = p.metode === 'di_tempat' ? 'Bayar di Tempat' : (p.metode === 'qris' ? 'QRIS DANA Bisnis' : (p.metode || 'Dicatat guru'));
+                const alokasi = p.nominal_per_semester && Object.keys(p.nominal_per_semester).length
+                    ? ' • Alokasi: ' + Object.entries(p.nominal_per_semester).map(([n,v]) => 'S' + esc(n) + ' ' + window.iuranRupiah(Number(v)||0)).join(' + ')
+                    : '';
+                const audit = p.diedit_pada ? '<div class="small text-warning-emphasis mt-1">Pernah dikoreksi: ' + esc(p.diedit_pada) + '</div>' : '';
+                const tombol = aktif && guru
+                    ? '<div class="d-flex flex-wrap gap-2 mt-2"><button type="button" class="btn btn-outline-primary btn-sm" data-iuran-edit="' + esc(p.id) + '">Edit pembayaran</button><button type="button" class="btn btn-outline-danger btn-sm" data-iuran-batal="' + esc(p.id) + '">Batalkan pencatatan</button></div>'
+                    : '';
+                return `<div class="border rounded p-3 mb-2"><strong>${window.iuranRupiah(p.nominal)}</strong> • ${esc(p.tanggal)} • ${p.semester?.length === 2 ? '12 bulan / satu tahun ajaran' : '6 bulan / semester '+esc(p.semester?.[0])}<br><small>Bukti: ${esc(p.id)} • Metode: ${esc(metode)} • ${esc(p.catatan || '')}${alokasi}</small>${audit}${p.dibatalkan ? `<div class="text-danger">Dibatalkan: ${esc(p.alasan_batal)} (${esc(p.dibatalkan_pada || '')})</div>` : tombol}</div>`;
+            }).join('') || '<p>Belum ada pembayaran pada tahun ajaran ini.</p>';
             const h=window.iuranHitung(s,tahun);
             box.innerHTML += h.tunggakan.map(t=>`<div class="border rounded p-3 mb-2 bg-light"><strong>Tagihan tunggakan</strong> • Semester ${t.semester.map(n=>esc(n)).join(' & ')} • ${window.iuranRupiah(t.semester.reduce((sum,n)=>sum+window.iuranNominalPerSemester(s,tahun,n),0))}<br><span>${t.semester.some(n=>h.belum.includes(n)) ? 'Belum lunas' : 'Sudah dilunasi'}</span><br><small>${esc(t.catatan || '')}</small>${guru ? `<div><button type="button" class="btn btn-outline-secondary btn-sm mt-2" data-tunggakan-batal="${esc(t.id)}">Batalkan tagihan salah</button></div>` : ''}</div>`).join('');
             box.querySelectorAll('[data-tunggakan-batal]').forEach(b=>b.addEventListener('click',()=>window.batalkanTunggakanIuran(id,b.dataset.tunggakanBatal)));
+            box.querySelectorAll('[data-iuran-edit]').forEach(b => b.addEventListener('click',() => window.bukaEditPembayaranIuran(id,b.dataset.iuranEdit)));
             box.querySelectorAll('[data-iuran-batal]').forEach(b => b.addEventListener('click',() => window.batalkanIuran(id,b.dataset.iuranBatal)));
         };
         window.simpanIuran = async function() {
@@ -10664,6 +10676,202 @@ ${JSON.stringify(data)}`;
                 btn.disabled=false;
             }
         };
+        // --- KOREKSI PEMBAYARAN IURAN YANG SUDAH TERCATAT ---
+        // Edit mempertahankan ID transaksi dan metadata, serta menyimpan audit perubahan.
+        window.hitungBatasEditPembayaranIuran = function(siswa, pembayaran) {
+            const tahun = pembayaran.tahun_ajaran;
+            let semester = Array.isArray(pembayaran.semester) ? pembayaran.semester.map(Number).filter(n => n === 1 || n === 2) : [];
+            if (!semester.length && pembayaran.nominal_per_semester) {
+                semester = Object.keys(pembayaran.nominal_per_semester).map(Number).filter(n => n === 1 || n === 2);
+            }
+            semester = [...new Set(semester)].sort((a,b) => a-b);
+            const lainnya = {
+                ...siswa,
+                iuran_pembayaran: (Array.isArray(siswa.iuran_pembayaran) ? siswa.iuran_pembayaran : []).filter(p => p && p.id !== pembayaran.id)
+            };
+            const kapasitas = {};
+            semester.forEach(n => {
+                const tagihan = window.iuranNominalPerSemester(siswa,tahun,n);
+                const dibayarTransaksiLain = window.iuranKasPerSemester(lainnya,tahun,n);
+                kapasitas[n] = Math.max(0,tagihan-dibayarTransaksiLain);
+            });
+            return {semester,kapasitas,maksimum:semester.reduce((sum,n)=>sum+(kapasitas[n]||0),0)};
+        };
+
+        window.bukaEditPembayaranIuran = function(sid,id) {
+            if (window.currentUserRole !== 'guru' || window.iuranSedangSimpan) return;
+            const siswa = window.iuranData.find(s => s.id === sid);
+            const pembayaran = siswa?.iuran_pembayaran?.find(p => p && p.id === id);
+            if (!siswa || !pembayaran || pembayaran.dibatalkan) {
+                window.iuranPesan('Pembayaran tidak ditemukan atau sudah dibatalkan.',true);
+                return;
+            }
+            const batas = window.hitungBatasEditPembayaranIuran(siswa,pembayaran);
+            if (!batas.semester.length) {
+                window.iuranPesan('Periode pembayaran lama tidak dapat dikenali. Batalkan pencatatan lalu masukkan ulang agar alokasinya benar.',true);
+                return;
+            }
+            let modal = document.getElementById('modalEditPembayaranIuran');
+            if (!modal) {
+                const host = document.createElement('div');
+                host.innerHTML = `
+                    <div class="modal fade" id="modalEditPembayaranIuran" tabindex="-1" aria-hidden="true">
+                        <div class="modal-dialog modal-dialog-centered">
+                            <div class="modal-content">
+                                <form id="formEditPembayaranIuran">
+                                    <div class="modal-header">
+                                        <div><h5 class="modal-title fw-bold">Edit pembayaran siswa</h5><div id="editIuranNamaSiswa" class="small text-muted"></div></div>
+                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                                    </div>
+                                    <div class="modal-body">
+                                        <div class="alert alert-info py-2 small mb-3" id="editIuranInfoBatas"></div>
+                                        <div class="mb-3">
+                                            <label for="editIuranNominal" class="form-label fw-bold">Nominal pembayaran yang benar (Rp)</label>
+                                            <input type="number" min="1" step="1" inputmode="numeric" required class="form-control fw-bold" id="editIuranNominal">
+                                        </div>
+                                        <div class="mb-3">
+                                            <label for="editIuranTanggal" class="form-label fw-bold">Tanggal pembayaran</label>
+                                            <input type="date" required class="form-control" id="editIuranTanggal">
+                                        </div>
+                                        <div>
+                                            <label for="editIuranCatatan" class="form-label fw-bold">Catatan / nomor bukti</label>
+                                            <input type="text" maxlength="300" class="form-control" id="editIuranCatatan">
+                                        </div>
+                                        <div class="small text-muted mt-3">ID bukti transaksi tidak berubah. Riwayat koreksi nominal dan tanggal akan disimpan untuk audit.</div>
+                                    </div>
+                                    <div class="modal-footer">
+                                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
+                                        <button type="submit" class="btn btn-primary" id="btnSimpanEditIuran">Simpan koreksi</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>`;
+                document.body.appendChild(host.firstElementChild);
+                modal = document.getElementById('modalEditPembayaranIuran');
+                modal.querySelector('#formEditPembayaranIuran').addEventListener('submit',event => {
+                    event.preventDefault();
+                    window.simpanEditPembayaranIuran();
+                });
+            }
+            window.iuranEditTarget = {sid,id};
+            const nominalInput = modal.querySelector('#editIuranNominal');
+            nominalInput.value = String(Number(pembayaran.nominal)||0);
+            nominalInput.max = String(Math.max(0,batas.maksimum));
+            modal.querySelector('#editIuranTanggal').value = /^\d{4}-\d{2}-\d{2}$/.test(pembayaran.tanggal||'') ? pembayaran.tanggal : '';
+            modal.querySelector('#editIuranCatatan').value = pembayaran.catatan || '';
+            modal.querySelector('#editIuranNamaSiswa').textContent = (siswa.nama_siswa || 'Siswa') + ' • Tahun ajaran ' + pembayaran.tahun_ajaran + ' • Semester ' + batas.semester.join(' & ');
+            modal.querySelector('#editIuranInfoBatas').textContent = 'Nominal maksimum yang dapat dikoreksi: ' + window.iuranRupiah(batas.maksimum) + '. Perhitungan memperhitungkan pembayaran lain pada semester yang sama.';
+            bootstrap.Modal.getOrCreateInstance(modal).show();
+        };
+
+        window.simpanEditPembayaranIuran = async function() {
+            if (window.currentUserRole !== 'guru' || window.iuranSedangSimpan || !window.iuranEditTarget) return;
+            const {sid,id} = window.iuranEditTarget;
+            const modal = document.getElementById('modalEditPembayaranIuran');
+            const nominal = Number(modal.querySelector('#editIuranNominal').value);
+            const tanggal = modal.querySelector('#editIuranTanggal').value;
+            const catatan = modal.querySelector('#editIuranCatatan').value.trim();
+            const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+            if (!Number.isSafeInteger(nominal) || nominal <= 0) {
+                alert('Nominal harus berupa angka bulat lebih dari Rp0. Untuk menghapus transaksi yang salah, gunakan Batalkan pencatatan.');
+                return;
+            }
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal) || tanggal > today) {
+                alert('Masukkan tanggal pembayaran yang benar dan tidak boleh di masa depan.');
+                return;
+            }
+            const tombol = modal.querySelector('#btnSimpanEditIuran');
+            window.iuranSedangSimpan = true;
+            tombol.disabled = true;
+            tombol.textContent = 'Menyimpan...';
+            try {
+                await runTransaction(db,async tx => {
+                    const refSiswa = doc(db,'siswa',sid);
+                    const snap = await tx.get(refSiswa);
+                    if (window.currentUserRole !== 'guru') throw new Error('Sesi guru telah berakhir.');
+                    if (!snap.exists()) throw new Error('Siswa tidak ditemukan.');
+                    const data = snap.data();
+                    const pembayaranLama = Array.isArray(data.iuran_pembayaran) ? data.iuran_pembayaran : [];
+                    const index = pembayaranLama.findIndex(p => p && p.id === id);
+                    if (index < 0 || pembayaranLama[index].dibatalkan) throw new Error('Pembayaran tidak ditemukan atau sudah dibatalkan.');
+                    const pembayaran = pembayaranLama[index];
+                    const tahun = pembayaran.tahun_ajaran;
+                    let semester = Array.isArray(pembayaran.semester) ? pembayaran.semester.map(Number).filter(n => n === 1 || n === 2) : [];
+                    if (!semester.length && pembayaran.nominal_per_semester) {
+                        semester = Object.keys(pembayaran.nominal_per_semester).map(Number).filter(n => n === 1 || n === 2);
+                    }
+                    semester = [...new Set(semester)].sort((a,b)=>a-b);
+                    if (!semester.length) throw new Error('Periode pembayaran tidak dapat dikenali.');
+                    const tanpaTransaksiIni = {
+                        ...data,
+                        iuran_pembayaran: pembayaranLama.filter(p => p && p.id !== id)
+                    };
+                    const kapasitas = {};
+                    semester.forEach(n => {
+                        const tagihan = window.iuranNominalPerSemester(data,tahun,n);
+                        const dibayarTransaksiLain = window.iuranKasPerSemester(tanpaTransaksiIni,tahun,n);
+                        kapasitas[n] = Math.max(0,tagihan-dibayarTransaksiLain);
+                    });
+                    const maksimum = semester.reduce((sum,n)=>sum+(kapasitas[n]||0),0);
+                    if (nominal > maksimum) {
+                        throw new Error('Nominal koreksi melebihi batas. Maksimal yang masih dapat dicatat untuk transaksi ini adalah '+window.iuranRupiah(maksimum)+'.');
+                    }
+                    let sisaAlokasi = nominal;
+                    const nominal_per_semester = {};
+                    semester.forEach(n => {
+                        const alokasi = Math.min(kapasitas[n]||0,sisaAlokasi);
+                        if (alokasi > 0) {
+                            nominal_per_semester[String(n)] = alokasi;
+                            sisaAlokasi -= alokasi;
+                        }
+                    });
+                    if (sisaAlokasi > 0 || !Object.keys(nominal_per_semester).length) {
+                        throw new Error('Nominal tidak dapat dialokasikan pada semester transaksi ini.');
+                    }
+                    const diubahPada = new Date().toISOString();
+                    const diubahOleh = auth.currentUser?.email || auth.currentUser?.uid || 'guru';
+                    const transaksiBaru = {
+                        ...pembayaran,
+                        nominal,
+                        semester: Object.keys(nominal_per_semester).map(Number),
+                        nominal_per_semester,
+                        tanggal,
+                        catatan,
+                        diedit_pada: diubahPada,
+                        diedit_oleh: diubahOleh,
+                        riwayat_perubahan: [
+                            ...(Array.isArray(pembayaran.riwayat_perubahan) ? pembayaran.riwayat_perubahan : []),
+                            {
+                                nominal_sebelumnya: Number(pembayaran.nominal)||0,
+                                tanggal_sebelumnya: pembayaran.tanggal || '',
+                                catatan_sebelumnya: pembayaran.catatan || '',
+                                nominal_baru: nominal,
+                                tanggal_baru: tanggal,
+                                catatan_baru: catatan,
+                                diubah_pada: diubahPada,
+                                diubah_oleh: diubahOleh
+                            }
+                        ],
+                        dibatalkan: false
+                    };
+                    const terbaru = pembayaranLama.slice();
+                    terbaru[index] = transaksiBaru;
+                    tx.update(refSiswa,{iuran_pembayaran:terbaru});
+                });
+                bootstrap.Modal.getInstance(modal)?.hide();
+                window.iuranEditTarget = null;
+                await window.muatIuran();
+                window.iuranPesan('Koreksi pembayaran berhasil disimpan. Total kas, sisa tagihan, dan status siswa sudah dihitung ulang.');
+            } catch(error) {
+                window.iuranPesan('Koreksi pembayaran gagal: '+(error?.message || 'Kesalahan tidak diketahui.'),true);
+            } finally {
+                window.iuranSedangSimpan = false;
+                tombol.disabled = false;
+                tombol.textContent = 'Simpan koreksi';
+            }
+        };
+
         window.batalkanIuran = async function(sid,id) {
             if (window.currentUserRole !== 'guru' || window.iuranSedangSimpan) return;
             const alasan=prompt('Alasan pembatalan pencatatan (riwayat tetap tersimpan):');
