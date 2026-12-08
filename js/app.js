@@ -10444,7 +10444,10 @@ ${JSON.stringify(data)}`;
             const info=document.getElementById('iuranTunggakanNominalInfo');
             if (!info) return;
             if (!siswa || !window.iuranTahunValid(tahun)) { info.textContent='Nominal mengikuti pengaturan siswa dan tahun tunggakan.'; return; }
-            info.textContent='Perkiraan tunggakan: '+window.iuranRupiah(window.iuranPaketNominal(siswa,tahun,paket))+'.';
+            const h=window.iuranHitung(siswa,tahun);
+            const semester=paket==='12'?[1,2]:[Number(paket)];
+            const sisa=semester.filter(n=>h.belum.includes(n)).reduce((sum,n)=>sum+(n===1?h.sisaSemester1:h.sisaSemester2),0);
+            info.textContent='Sisa tunggakan yang masih perlu dicatat: '+window.iuranRupiah(sisa)+'.';
         };
 
         window.renderIuran = function() {
@@ -10461,9 +10464,12 @@ ${JSON.stringify(data)}`;
                         return h.wajib.includes(n) && window.iuranNominalPerSemester(s,tahun,n) > 0;
                     });
                     const lunas = wajib.filter(s => n === 1 ? window.iuranHitung(s,tahun).s1 : window.iuranHitung(s,tahun).s2);
-                    const diterima = lunas.reduce((sum,s) => sum + window.iuranKasPerSemester(s,tahun,n),0);
-                    const tunggakan = wajib.filter(s => !(n === 1 ? window.iuranHitung(s,tahun).s1 : window.iuranHitung(s,tahun).s2))
-                        .reduce((sum,s) => sum + window.iuranNominalPerSemester(s,tahun,n),0);
+                    // Kas mencakup pembayaran penuh maupun cicilan. Tunggakan hanya saldo yang belum dibayar.
+                    const diterima = wajib.reduce((sum,s) => sum + window.iuranKasPerSemester(s,tahun,n),0);
+                    const tunggakan = wajib.reduce((sum,s) => {
+                        const h = window.iuranHitung(s,tahun);
+                        return sum + (n === 1 ? h.sisaSemester1 : h.sisaSemester2);
+                    },0);
                     return {nomor:n, wajib:wajib.length, lunas:lunas.length, diterima, tunggakan};
                 });
                 const statusRasio = stat => stat.wajib ? stat.lunas + '/' + stat.wajib + ' Lunas' : 'Belum ditagih';
