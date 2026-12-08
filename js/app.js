@@ -156,8 +156,8 @@
         }
 
         async function setDoc(ref, data, options) {
-            const payload = sanitizeFirestorePayload(data, 'setDoc');
             try {
+                const payload = sanitizeFirestorePayload(data, 'setDoc');
                 return options === undefined
                     ? await firebaseSetDoc(ref, payload)
                     : await firebaseSetDoc(ref, payload, options);
@@ -168,8 +168,8 @@
         }
 
         async function addDoc(ref, data) {
-            const payload = sanitizeFirestorePayload(data, 'addDoc');
             try {
+                const payload = sanitizeFirestorePayload(data, 'addDoc');
                 return await firebaseAddDoc(ref, payload);
             } catch (error) {
                 laporkanKegagalanTulisFirestore('addDoc', error);
@@ -178,8 +178,8 @@
         }
 
         async function updateDoc(ref, data, ...extraArgs) {
-            const payload = sanitizeFirestorePayload(data, 'updateDoc');
             try {
+                const payload = sanitizeFirestorePayload(data, 'updateDoc');
                 return await firebaseUpdateDoc(ref, payload, ...extraArgs);
             } catch (error) {
                 laporkanKegagalanTulisFirestore('updateDoc', error);
@@ -200,15 +200,25 @@
             const batch = firebaseWriteBatch(database);
             const safeBatch = {
                 set(ref, data, options) {
-                    const payload = sanitizeFirestorePayload(data, 'writeBatch.set');
-                    if (options === undefined) batch.set(ref, payload);
-                    else batch.set(ref, payload, options);
-                    return safeBatch;
+                    try {
+                        const payload = sanitizeFirestorePayload(data, 'writeBatch.set');
+                        if (options === undefined) batch.set(ref, payload);
+                        else batch.set(ref, payload, options);
+                        return safeBatch;
+                    } catch (error) {
+                        laporkanKegagalanTulisFirestore('writeBatch.set', error);
+                        throw error;
+                    }
                 },
                 update(ref, data, ...extraArgs) {
-                    const payload = sanitizeFirestorePayload(data, 'writeBatch.update');
-                    batch.update(ref, payload, ...extraArgs);
-                    return safeBatch;
+                    try {
+                        const payload = sanitizeFirestorePayload(data, 'writeBatch.update');
+                        batch.update(ref, payload, ...extraArgs);
+                        return safeBatch;
+                    } catch (error) {
+                        laporkanKegagalanTulisFirestore('writeBatch.update', error);
+                        throw error;
+                    }
                 },
                 delete(ref) {
                     batch.delete(ref);
