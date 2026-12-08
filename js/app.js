@@ -9865,11 +9865,15 @@ ${JSON.stringify(data)}`;
             const nominalS2 = window.iuranNominalPerSemester(s,tahun,2);
             const terbayarSemester1 = Math.min(nominalS1,window.iuranKasPerSemester(s,tahun,1));
             const terbayarSemester2 = Math.min(nominalS2,window.iuranKasPerSemester(s,tahun,2));
-            const sisaSemester1 = Math.max(0,nominalS1-terbayarSemester1);
-            const sisaSemester2 = Math.max(0,nominalS2-terbayarSemester2);
+            const saldoNominalSemester1 = Math.max(0,nominalS1-terbayarSemester1);
+            const saldoNominalSemester2 = Math.max(0,nominalS2-terbayarSemester2);
+            // Hanya saldo semester yang sudah wajib ditagih yang masuk total sisa.
+            // S2 yang belum jatuh tempo tidak ikut dihitung sebagai tunggakan.
+            const sisaSemester1 = wajib.includes(1) ? saldoNominalSemester1 : 0;
+            const sisaSemester2 = wajib.includes(2) ? saldoNominalSemester2 : 0;
             // Semester bernilai Rp0 dianggap tidak memiliki kewajiban.
-            const s1 = nominalS1 === 0 || sisaSemester1 === 0;
-            const s2 = nominalS2 === 0 || sisaSemester2 === 0;
+            const s1 = nominalS1 === 0 || saldoNominalSemester1 === 0;
+            const s2 = nominalS2 === 0 || saldoNominalSemester2 === 0;
             const belum = wajib.filter(n => n === 1 ? sisaSemester1 > 0 : sisaSemester2 > 0);
             const total = aktif.reduce((n,p) => n + Number(p.nominal || 0),0);
             const sisa = sisaSemester1 + sisaSemester2;
@@ -9882,9 +9886,9 @@ ${JSON.stringify(data)}`;
             const labelSemester = n => {
                 const nominal = n === 1 ? nominalS1 : nominalS2;
                 const dibayar = n === 1 ? terbayarSemester1 : terbayarSemester2;
-                const saldo = n === 1 ? sisaSemester1 : sisaSemester2;
+                const saldoNominal = n === 1 ? saldoNominalSemester1 : saldoNominalSemester2;
                 if (nominal === 0) return 'Tidak ada iuran';
-                if (saldo === 0) return 'Lunas';
+                if (saldoNominal === 0) return 'Lunas';
                 if (dibayar > 0) return 'Sebagian dibayar';
                 return wajib.includes(n) ? (historis || n < semesterAktif ? 'Tunggakan' : 'Belum dibayar') : historis ? 'Belum didata' : 'Belum jatuh tempo';
             };
