@@ -3876,6 +3876,14 @@ Kembalikan HANYA JSON valid dengan format:
             if (!auth.currentUser) {
                 throw new Error('Sesi login guru tidak aktif. Silakan keluar lalu masuk kembali.');
             }
+            const configSnap = await getDoc(doc(db, 'pengaturan', 'api_key_ai'));
+            const openAIKey = configSnap.exists()
+                ? String(configSnap.data()?.openai_key || '').trim()
+                : '';
+            if (!openAIKey) {
+                throw new Error('API Key OpenAI belum disimpan. Buka Pengaturan Sistem → AI Cadangan: OpenAI.');
+            }
+
             const idToken = await auth.currentUser.getIdToken();
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), 12000);
@@ -3887,7 +3895,7 @@ Kembalikan HANYA JSON valid dengan format:
                         'Content-Type': 'application/json',
                         'Authorization': 'Bearer ' + idToken
                     },
-                    body: JSON.stringify({prompt: String(promptText || '')}),
+                    body: JSON.stringify({prompt: String(promptText || ''), apiKey: openAIKey}),
                     signal: controller.signal
                 });
             } catch (error) {
@@ -3908,7 +3916,7 @@ Kembalikan HANYA JSON valid dengan format:
             return text;
         };
 
-        window.panggilAIGemini = async function(promptText, apiKey, options = {}) {
+                window.panggilAIGemini = async function(promptText, apiKey, options = {}) {
             if (!String(promptText || '').trim()) throw new Error('Prompt AI kosong.');
 
             // Jika Gemini baru saja gagal, langsung gunakan OpenAI pada tahapan AI berikutnya.
@@ -4494,7 +4502,7 @@ Kembalikan HANYA JSON valid dengan format:
                     key: key,
                     model: window.lastGeminiModel || 'auto',
                     updated_at: new Date().toISOString()
-                });
+                }, { merge: true });
                 if (input) input.value = '';
                 alert('API Key Gemini berhasil disimpan ke database Firebase.');
                 if (input) input.placeholder = 'API Key tersimpan. Tempel key baru untuk mengganti.';
@@ -4505,35 +4513,85 @@ Kembalikan HANYA JSON valid dengan format:
         };
 
         // --- PENGELOLA API KEY OPENAI (SECRET DI NETLIFY, BUKAN FIRESTORE) ---
-        // --- STATUS OPENAI: API Key dikelola dari Environment Variables Netlify ---
-        // Tidak perlu Personal Access Token Netlify atau menyimpan API Key di Firestore.
+        // --- API KEY OPENAI: DISIMPAN SEPERTI API KEY GEMINI ---
+        // Menggunakan dokumen pengaturan AI yang sama agar izin Firestore untuk Gemini
+        // juga berlaku untuk OpenAI. Opsi merge menjaga kedua key tetap tersimpan.
         window.muatStatusOpenAI = async function() {
             const status = document.getElementById('statusOpenAIAPIKey');
             if (!status) return;
-            status.className = 'small rounded p-2 mb-3 bg-light text-secondary';
-            status.textContent = '⏳ Memeriksa OPENAI_API_KEY di Netlify...';
             try {
-                if (!auth.currentUser) throw new Error('Sesi login guru tidak ditemukan. Silakan masuk kembali.');
-                const idToken = await auth.currentUser.getIdToken();
-                const response = await fetch('/.netlify/functions/openai-fallback', {
-                    method: 'GET',
-                    headers: { 'Authorization': 'Bearer ' + idToken }
-                });
-                const result = await response.json().catch(() => ({}));
-                if (!response.ok) throw new Error(result?.error || ('Status OpenAI gagal diperiksa (HTTP ' + response.status + ').'));
-                status.className = result.configured
+                const snap = await getDoc(doc(db, 'pengaturan', 'api_key_ai'));
+                const key = snap.exists() ? String(snap.data()?.openai_key || '').trim() : '';
+                const input = document.getElementById('inputOpenAIAPIKey');
+                if (input && key) {
+                    input.value = key;
+                    input.placeholder = 'API Key tersimpan. Tempel key baru untuk mengganti.';
+                } else if (input) {
+                    input.value = '';
+                }
+                status.className = key
                     ? 'small rounded p-2 mb-3 bg-success-subtle text-success'
                     : 'small rounded p-2 mb-3 bg-warning-subtle text-warning-emphasis';
-                status.textContent = result.configured
-                    ? '✅ OpenAI siap sebagai AI cadangan. Model: ' + (result.model || 'GPT-6 Luna') + '.'
-                    : '⚠️ OPENAI_API_KEY belum diatur di Netlify. Tambahkan variabel tersebut, lalu deploy ulang.';
+                status.textContent = key
+                    ? '✅ API Key OpenAI sudah tersimpan. Tempel kunci baru di atas bila ingin mengganti.'
+                    : '⚠️ API Key OpenAI belum disimpan. Tempel kunci pada kolom di atas.';
             } catch (error) {
                 status.className = 'small rounded p-2 mb-3 bg-warning-subtle text-warning-emphasis';
-                status.textContent = 'Status OpenAI belum dapat diperiksa: ' + String(error?.message || error);
+                status.textContent = 'Tidak dapat membaca pengaturan API Key OpenAI: ' + String(error?.message || error);
             }
         };
 
-        window.muatApiKeyAI = async function() {
+        window.simpanApiKeyOpenAI = async function() {
+            const input = document.getElementById('inputOpenAIAPIKey');
+            const button = document.getElementById('btnSimpanOpenAIAPIKey');
+            const key = String(input?.value || '').trim();
+            if (!key) {
+                alert('Kotak API Key OpenAI tidak boleh kosong.');
+                input?.focus();
+                return;
+            }
+            if (!/^sk-[A-Za-z0-9_-]{20,}$/.test(key)) {
+                alert('Format API Key OpenAI tidak sesuai. Periksa kembali kunci yang ditempel.');
+                input?.focus();
+                return;
+            }
+            if (!auth.currentUser) {
+                alert('Sesi login guru tidak ditemukan. Silakan masuk kembali.');
+                return;
+            }
+
+            const originalText = button?.textContent || 'Simpan API Key OpenAI';
+            if (button) {
+                button.disabled = true;
+                button.textContent = '⏳ Menyimpan...';
+            }
+            try {
+                await setDoc(doc(db, 'pengaturan', 'api_key_ai'), {
+                    openai_key: key,
+                    openai_updated_at: new Date().toISOString()
+                }, { merge: true });
+                if (input) {
+                    input.value = '';
+                    input.placeholder = 'API Key tersimpan. Tempel key baru untuk mengganti.';
+                }
+                const status = document.getElementById('statusOpenAIAPIKey');
+                if (status) {
+                    status.className = 'small rounded p-2 mb-3 bg-success-subtle text-success';
+                    status.textContent = '✅ API Key OpenAI berhasil disimpan ke pengaturan AI Firebase.';
+                }
+                alert('API Key OpenAI berhasil disimpan. OpenAI siap menjadi AI cadangan ketika Gemini gagal.');
+            } catch (error) {
+                console.error('Gagal menyimpan API Key OpenAI:', error);
+                alert('Gagal menyimpan API Key OpenAI: ' + String(error?.message || error));
+            } finally {
+                if (button) {
+                    button.disabled = false;
+                    button.textContent = originalText;
+                }
+            }
+        };
+
+                window.muatApiKeyAI = async function() {
             try {
                 const docSnap = await getDoc(doc(db, "pengaturan", "api_key_ai"));
                 if (docSnap.exists() && document.getElementById('inputApiKeyAI')) {
