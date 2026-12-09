@@ -4115,15 +4115,21 @@ Kembalikan HANYA JSON valid dengan format:
                 : 4096;
             // Payload sengaja menggunakan subset umum Chat Completions: model/messages/temperature.
             // Tidak pernah mengirim logprobs atau logit_bias agar kompatibel dengan Groq dan OpenRouter.
+            const requestBody = {
+                model,
+                messages:[{role:'user',content}],
+                temperature:Number.isFinite(Number(options?.temperature)) ? Number(options.temperature) : 0.1,
+                max_tokens:maxTokens
+            };
+            // Mode JSON membantu parser Bank Soal/Kunci. Fitur ini tersedia di model
+            // Groq/OpenRouter yang mendukung JSON mode; provider lain akan difallback bila menolak.
+            if (options?.responseMimeType === 'application/json' || options?.responseSchema) {
+                requestBody.response_format = {type:'json_object'};
+            }
             const payload = await window.aiRequestJSON(
                 provider.endpoint,
                 key,
-                {
-                    model,
-                    messages:[{role:'user',content}],
-                    temperature:Number.isFinite(Number(options?.temperature)) ? Number(options.temperature) : 0.1,
-                    max_tokens:maxTokens
-                },
+                requestBody,
                 45000,
                 provider.headers || {}
             );
