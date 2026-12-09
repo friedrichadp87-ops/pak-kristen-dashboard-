@@ -1873,6 +1873,7 @@ Aturan:
             if (status) status.textContent = `Menyiapkan ${selectedPhotos.length} foto halaman sesuai urutan...`;
             try {
                 // callVisionAI memilih provider yang memiliki kunci aktif (Gemini/OpenRouter).
+            const apiKey = ''; // parameter lama tetap tersedia; router Vision memilih kunci sendiri.
                 const gambar = [];
                 for (let i=0; i<selectedPhotos.length; i++) {
                     if (status) status.textContent = `Mengoptimalkan foto halaman ${i+1} dari ${selectedPhotos.length}...`;
@@ -3259,6 +3260,7 @@ Kembalikan HANYA JSON valid dengan format:
                 return {detail: dataSiswa.detail_jawaban, sudahAda: true};
             }
             // callVisionAI memilih provider yang memiliki kunci aktif secara otomatis.
+            const apiKey = ''; // parameter lama tetap tersedia; router Vision memilih kunci sendiri.
 
             const kelas = String(dataSiswa.kelas || '').replace(/\D/g,'');
             const jenisMatch = String(dataSiswa.jenis_ujian || '').toLowerCase().match(/\b(pts|pas)\b/);
@@ -3307,6 +3309,7 @@ Kembalikan HANYA JSON valid dengan format:
             if (!punyaArsipScan && !String(dataSiswa.transkrip_jawaban_ai || '').trim()) throw new Error('Arsip scan jawaban siswa tidak tersedia.');
 
             // Koreksi arsip foto memakai router Vision multi-provider.
+            const apiKey = ''; // parameter lama tetap tersedia; router Vision memilih kunci sendiri.
 
             const kelas = String(dataSiswa.kelas || '').replace(/\D/g,'');
             const jenisMatch = String(dataSiswa.jenis_ujian || '').toLowerCase().match(/\b(pts|pas)\b/);
