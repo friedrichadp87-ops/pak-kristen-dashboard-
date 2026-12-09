@@ -10531,7 +10531,8 @@ ${JSON.stringify(data)}`;
                         ? '<div class="dropdown"><button type="button" class="btn btn-outline-primary btn-sm dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">Catat pelunasan</button><ul class="dropdown-menu dropdown-menu-end">' + opsi.join('') + '</ul></div>'
                         : '—';
                     const statusClass = h.sisa > 0 ? 'text-bg-danger' : (h.terdata ? 'text-bg-success' : 'text-bg-secondary');
-                    return '<tr><td>' + esc(s.nama_siswa || '-') + '</td><td>' + esc(s.kelas || '-') + '</td>' +
+                    return '<tr><td><div class="fw-semibold">' + esc(s.nama_siswa || '-') + '</div>' +
+                        '<button type="button" class="btn btn-link btn-sm p-0 mt-1 text-decoration-none" data-iuran-riwayat="' + esc(s.id) + '">📋 Lihat / Edit Pembayaran</button></td><td>' + esc(s.kelas || '-') + '</td>' +
                         '<td>' + renderSemesterCell(s,1,h) + '</td><td>' + renderSemesterCell(s,2,h) + '</td>' +
                         '<td>' + rp(h.total) + '</td><td>' + renderSisaCell(h) + '</td>' +
                         '<td><span class="badge ' + statusClass + '">' + esc(h.status) + '</span></td><td>' + tindakan + '</td></tr>';
@@ -10539,6 +10540,7 @@ ${JSON.stringify(data)}`;
                 const count = document.getElementById('iuranJumlahHasil');
                 if (count) count.textContent = rows.length + ' dari ' + semuaRows.length + ' siswa ditampilkan • urutan tunggakan terbesar di atas.';
                 tbody.querySelectorAll('[data-iuran-pelunasan]').forEach(b => b.addEventListener('click', () => window.siapkanPelunasanIuran(b.dataset.iuranPelunasan,tahun,b.dataset.iuranPaket)));
+                tbody.querySelectorAll('[data-iuran-riwayat]').forEach(b => b.addEventListener('click', () => window.bukaRiwayatIuranDariRekap(b.dataset.iuranRiwayat)));
                 window.renderPermohonanIuranTempat();
             } else {
                 const s = window.iuranData.find(s => s.id === window.currentSiswaData?.id);
@@ -10547,6 +10549,22 @@ ${JSON.stringify(data)}`;
             }
             window.renderRiwayatIuran();
         };
+        window.bukaRiwayatIuranDariRekap = function(sid) {
+            if (window.currentUserRole !== 'guru') return;
+            const select = document.getElementById('iuranSiswa');
+            const tersedia = Array.from(select.options).some(option => option.value === sid);
+            if (!tersedia) {
+                window.iuranPesan('Data siswa belum tersedia pada daftar pembayaran. Muat ulang halaman iuran.',true);
+                return;
+            }
+            select.value = sid;
+            window.renderRiwayatIuran();
+            const siswa = window.iuranData.find(item => item.id === sid);
+            const box = document.getElementById('iuranRiwayat');
+            box.scrollIntoView({behavior:'smooth',block:'start'});
+            window.iuranPesan('Riwayat pembayaran ' + (siswa?.nama_siswa || 'siswa') + ' sudah dibuka. Tombol Edit pembayaran ada pada setiap transaksi yang masih aktif.');
+        };
+
         window.renderRiwayatIuran = function() {
             const guru = window.currentUserRole === 'guru';
             if (!guru) return;
