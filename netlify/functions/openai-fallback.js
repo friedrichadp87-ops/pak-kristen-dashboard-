@@ -1,7 +1,7 @@
 /**
  * OpenAI fallback endpoint for Dashboard PAK.
- * The OpenAI key is read only on the server from Netlify environment variables.
- * Firebase Auth is checked before a paid AI request is made.
+ * API key is provided from the Firebase AI settings document after a teacher signs in.
+ * The function verifies Firebase Auth before forwarding any paid request to OpenAI.
  */
 const FIREBASE_WEB_API_KEY = "AIzaSyDTkHcciVrs19NCozlNmQ0DVBtV0zdyuC0";
 const MAIN_SITE_ORIGIN = "https://pakristen.netlify.app";
@@ -17,7 +17,7 @@ function jsonResponse(statusCode, payload, origin) {
             "Cache-Control": "no-store",
             "Access-Control-Allow-Origin": origin || MAIN_SITE_ORIGIN,
             "Access-Control-Allow-Headers": "Content-Type, Authorization",
-            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Methods": "POST, OPTIONS",
             "Vary": "Origin"
         },
         body: JSON.stringify(payload)
@@ -33,12 +33,11 @@ function originDiizinkan(origin) {
 
 exports.handler = async function(event) {
     const origin = event.headers?.origin || event.headers?.Origin || "";
-
     if (event.httpMethod === "OPTIONS") {
         if (!originDiizinkan(origin)) return jsonResponse(403, { error: "Origin tidak diizinkan." }, MAIN_SITE_ORIGIN);
         return jsonResponse(204, {}, origin || MAIN_SITE_ORIGIN);
     }
-    if (!["GET", "POST"].includes(event.httpMethod)) {
+    if (event.httpMethod !== "POST") {
         return jsonResponse(405, { error: "Metode tidak diizinkan." }, origin || MAIN_SITE_ORIGIN);
     }
     if (!originDiizinkan(origin)) {
@@ -46,46 +45,9 @@ exports.handler = async function(event) {
     }
 
     const authHeader = event.headers?.authorization || event.headers?.Authorization || "";
-    const idToken = String(authHeader).replace(/^Bearer\\s+/i, "").trim();
+    const idToken = String(authHeader).replace(/^Bearer\s+/i, "").trim();
     if (!idToken) {
         return jsonResponse(401, { error: "Sesi login guru tidak ditemukan. Silakan masuk kembali." }, origin);
-    }
-
-    // Status dapat diperiksa dari halaman Pengaturan tanpa pernah mengirimkan isi API Key.
-    if (event.httpMethod === "GET") {
-        try {
-            const verifyResponse = await fetch(
-                "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + encodeURIComponent(FIREBASE_WEB_API_KEY),
-                {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ idToken })
-                }
-            );
-            const verified = await verifyResponse.json().catch(() => ({}));
-            const user = Array.isArray(verified?.users) ? verified.users[0] : null;
-            if (!verifyResponse.ok || !user || user.disabled === true) {
-                return jsonResponse(401, { error: "Sesi login guru tidak valid atau sudah berakhir." }, origin);
-            }
-            const configured = Boolean(String(process.env.OPENAI_API_KEY || "").trim())
-                && String(process.env.OPENAI_FALLBACK_ENABLED || "true").toLowerCase() !== "false";
-            return jsonResponse(200, {
-                configured,
-                model: OPENAI_MODEL,
-                message: configured ? "OpenAI siap digunakan sebagai cadangan." : "OPENAI_API_KEY belum disiapkan."
-            }, origin);
-        } catch (error) {
-            console.error("OpenAI status check error:", error?.message || error);
-            return jsonResponse(502, { error: "Tidak dapat memeriksa status OpenAI saat ini." }, origin);
-        }
-    }
-
-    if (String(process.env.OPENAI_FALLBACK_ENABLED || "true").toLowerCase() === "false") {
-        return jsonResponse(503, { error: "AI cadangan OpenAI sedang dinonaktifkan oleh administrator." }, origin);
-    }
-    const openAiKey = String(process.env.OPENAI_API_KEY || "").trim();
-    if (!openAiKey) {
-        return jsonResponse(503, { error: "API Key OpenAI belum dipasang di Netlify Environment Variables (OPENAI_API_KEY)." }, origin);
     }
 
     try {
@@ -94,13 +56,16 @@ exports.handler = async function(event) {
             : (event.body || "{}");
         const body = JSON.parse(rawBody);
         const prompt = String(body?.prompt || "").trim();
+        const openAiKey = String(body?.apiKey || "").trim();
         if (!prompt) return jsonResponse(400, { error: "Prompt koreksi AI kosong." }, origin);
         if (prompt.length > MAX_PROMPT_CHARS) {
             return jsonResponse(413, { error: "Teks koreksi terlalu panjang untuk jalur AI cadangan. Pecah atau pendekkan jawaban siswa." }, origin);
         }
+        if (!/^sk-[A-Za-z0-9_-]{20,}$/.test(openAiKey) || openAiKey.length > 1024) {
+            return jsonResponse(400, { error: "API Key OpenAI belum diisi atau formatnya tidak sesuai." }, origin);
+        }
 
-        // Verify the Firebase ID token. In this application, Firebase Auth accounts
-        // are teacher/admin accounts; student portal sessions use a separate login flow.
+        // Verify Firebase ID token before accepting an API key or calling OpenAI.
         const verifyResponse = await fetch(
             "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + encodeURIComponent(FIREBASE_WEB_API_KEY),
             {
@@ -112,10 +77,9 @@ exports.handler = async function(event) {
         const verified = await verifyResponse.json().catch(() => ({}));
         const firebaseUser = Array.isArray(verified?.users) ? verified.users[0] : null;
         if (!verifyResponse.ok || !firebaseUser || firebaseUser.disabled === true) {
-            return jsonResponse(401, { error: "Sesi login guru tidak valid atau sudah berakhir. Silakan masuk kembali." }, origin);
+            return jsonResponse(401, { error: "Sesi login guru tidak valid atau sudah berakhir." }, origin);
         }
 
-        // Short server-side timeout fits Netlify's synchronous function execution window.
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 8000);
         let aiResponse;
