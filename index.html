@@ -1359,32 +1359,27 @@
                         </div>
                     </div>
 
-                    <div class="card p-4 mb-4 border-success shadow-sm bg-white">
+                                        <div class="card p-4 mb-4 border-success shadow-sm bg-white">
                         <div class="d-flex align-items-center justify-content-between gap-2 mb-2 flex-wrap">
                             <h5 class="fw-bold mb-0 text-success">🔁 AI Cadangan: OpenAI</h5>
                             <span class="badge bg-success-subtle text-success border border-success-subtle">Fallback Otomatis</span>
                         </div>
-                        <p class="small text-muted mb-2">Saat Gemini mengalami timeout, kuota habis, atau gangguan, koreksi esai teks otomatis beralih ke OpenAI. Guru tidak perlu mengulangi tombol koreksi.</p>
-                        <div id="statusOpenAIAPIKey" class="small rounded p-2 mb-3 bg-light text-secondary" role="status" aria-live="polite">Memeriksa status OpenAI...</div>
-                        <div class="small text-muted mb-3">
-                            <strong>Pengaturan satu kali di Netlify:</strong>
-                            <ol class="mb-2 mt-1 ps-3">
-                                <li>Buka situs <strong>pakristen</strong> → <strong>Environment variables</strong>.</li>
-                                <li>Tambahkan nama variabel <code>OPENAI_API_KEY</code>.</li>
-                                <li>Tempel API Key OpenAI sebagai nilainya, lalu simpan.</li>
-                                <li>Lakukan deploy ulang satu kali.</li>
-                            </ol>
-                            Hanya satu variabel standar ini yang diperlukan. Tidak perlu mengubah kode atau Firestore Rules.
+                        <p class="small text-muted mb-3">Saat Gemini mengalami timeout, kuota habis, atau gangguan layanan, OpenAI otomatis mengambil alih proses koreksi esai.</p>
+                        <div class="mb-3">
+                            <label class="form-label fw-bold small text-secondary" for="inputOpenAIAPIKey">Masukkan API Key OpenAI Anda:</label>
+                            <input type="password" id="inputOpenAIAPIKey" class="form-control border-success" autocomplete="new-password" spellcheck="false" placeholder="Tempel API Key OpenAI (sk-...) di sini...">
+                            <small class="form-text text-muted">Sama seperti Gemini, API Key disimpan pada pengaturan AI Firebase dan digunakan saat OpenAI mengambil alih.</small>
                         </div>
+                        <div id="statusOpenAIAPIKey" class="small rounded p-2 mb-3 bg-light text-secondary" role="status" aria-live="polite">Status API Key OpenAI belum diperiksa.</div>
                         <div class="d-grid gap-2">
-                            <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary">Buka OpenAI Platform untuk Membuat API Key</a>
-                            <button type="button" class="btn btn-outline-success fw-bold" onclick="window.muatStatusOpenAI()">🔄 Periksa Status OpenAI</button>
+                            <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary">Buka OpenAI Platform untuk Mendapatkan API Key</a>
+                            <button id="btnSimpanOpenAIAPIKey" type="button" class="btn btn-success fw-bold" onclick="window.simpanApiKeyOpenAI()">💾 Simpan API Key OpenAI</button>
                         </div>
                         <div class="alert alert-info small mt-3 mb-0">
-                            API Key hanya dibaca oleh fungsi server Netlify, bukan browser atau Firestore. OpenAI API ditagih terpisah dari ChatGPT. Netlify Free mencakup Functions dengan batas 300 credits per bulan.
+                            OpenAI hanya dipanggil ketika Gemini gagal atau sedang dalam masa pengalihan. Penggunaan OpenAI API ditagih terpisah dari langganan ChatGPT.
                         </div>
                     </div>
-                </div>>
+                </div>
             </div>
 
             <div class="card p-4 mb-4 border-primary shadow-sm calendar-config-table">
