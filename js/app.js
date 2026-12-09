@@ -4505,77 +4505,31 @@ Kembalikan HANYA JSON valid dengan format:
         };
 
         // --- PENGELOLA API KEY OPENAI (SECRET DI NETLIFY, BUKAN FIRESTORE) ---
-        window.requestPengaturanOpenAI = async function(payload) {
-            if (!auth.currentUser) throw new Error('Sesi login guru tidak ditemukan. Silakan masuk kembali.');
-            const idToken = await auth.currentUser.getIdToken();
-            const response = await fetch('/.netlify/functions/openai-settings', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': 'Bearer ' + idToken
-                },
-                body: JSON.stringify(payload || {})
-            });
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(result?.error || ('Pengaturan OpenAI gagal (HTTP ' + response.status + ').'));
-            return result;
-        };
-
+        // --- STATUS OPENAI: API Key dikelola dari Environment Variables Netlify ---
+        // Tidak perlu Personal Access Token Netlify atau menyimpan API Key di Firestore.
         window.muatStatusOpenAI = async function() {
             const status = document.getElementById('statusOpenAIAPIKey');
             if (!status) return;
             status.className = 'small rounded p-2 mb-3 bg-light text-secondary';
-            status.textContent = '⏳ Memeriksa status API Key OpenAI di Netlify...';
+            status.textContent = '⏳ Memeriksa OPENAI_API_KEY di Netlify...';
             try {
-                const result = await window.requestPengaturanOpenAI({action:'status'});
-                if (result.setupRequired) {
-                    status.className = 'small rounded p-2 mb-3 bg-warning-subtle text-warning-emphasis';
-                    status.textContent = '⚙️ ' + result.error;
-                    return;
-                }
+                if (!auth.currentUser) throw new Error('Sesi login guru tidak ditemukan. Silakan masuk kembali.');
+                const idToken = await auth.currentUser.getIdToken();
+                const response = await fetch('/.netlify/functions/openai-fallback', {
+                    method: 'GET',
+                    headers: { 'Authorization': 'Bearer ' + idToken }
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result?.error || ('Status OpenAI gagal diperiksa (HTTP ' + response.status + ').'));
                 status.className = result.configured
                     ? 'small rounded p-2 mb-3 bg-success-subtle text-success'
                     : 'small rounded p-2 mb-3 bg-warning-subtle text-warning-emphasis';
                 status.textContent = result.configured
-                    ? '✅ API Key OpenAI sudah tersimpan sebagai secret di Netlify. Kuncinya disembunyikan untuk keamanan.'
-                    : '⚠️ API Key OpenAI belum disimpan. Tempel kunci pada kotak di atas.';
+                    ? '✅ OpenAI siap sebagai AI cadangan. Model: ' + (result.model || 'GPT-6 Luna') + '.'
+                    : '⚠️ OPENAI_API_KEY belum diatur di Netlify. Tambahkan variabel tersebut, lalu deploy ulang.';
             } catch (error) {
                 status.className = 'small rounded p-2 mb-3 bg-warning-subtle text-warning-emphasis';
                 status.textContent = 'Status OpenAI belum dapat diperiksa: ' + String(error?.message || error);
-            }
-        };
-
-        window.simpanApiKeyOpenAI = async function() {
-            const input = document.getElementById('inputOpenAIAPIKey');
-            const button = document.getElementById('btnSimpanOpenAIAPIKey');
-            const key = String(input?.value || '').trim();
-            if (!key) {
-                alert('Tempel API Key OpenAI terlebih dahulu.');
-                input?.focus();
-                return;
-            }
-            const originalText = button?.textContent || 'Simpan API Key OpenAI';
-            if (button) {
-                button.disabled = true;
-                button.textContent = '⏳ Menyimpan secret ke Netlify...';
-            }
-            try {
-                const result = await window.requestPengaturanOpenAI({action:'save', apiKey:key});
-                if (input) input.value = '';
-                const status = document.getElementById('statusOpenAIAPIKey');
-                if (status) {
-                    status.className = 'small rounded p-2 mb-3 bg-success-subtle text-success';
-                    status.textContent = result.message || 'API Key OpenAI berhasil disimpan.';
-                }
-                alert(result.message || 'API Key OpenAI berhasil disimpan.');
-            } catch (error) {
-                console.error('Gagal menyimpan API Key OpenAI:', error);
-                alert('Gagal menyimpan API Key OpenAI: ' + String(error?.message || error));
-            } finally {
-                if (button) {
-                    button.disabled = false;
-                    button.textContent = originalText;
-                }
             }
         };
 
