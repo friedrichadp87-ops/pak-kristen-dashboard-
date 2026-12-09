@@ -3722,7 +3722,7 @@ Kembalikan HANYA JSON valid dengan format:
         // Pemanggil Gemini dibuat fleksibel agar komentar singkat maupun pembahasan
         // beberapa soal tidak mudah terpotong. Default 4096 token, tetapi pemanggil
         // tertentu boleh meminta budget lebih besar.
-        window.panggilAIGemini = async function(promptText, apiKey, options = {}) {
+        window.panggilGeminiSaja = async function(promptText, apiKey, options = {}) {
             if (!apiKey || !apiKey.trim()) {
                 throw new Error('API Key Gemini kosong. Simpan API Key terlebih dahulu di menu Pengaturan Sistem.');
             }
@@ -3776,6 +3776,11 @@ Kembalikan HANYA JSON valid dengan format:
                             }],
                             generationConfig
                         })
+                    }, {
+                        // Kegagalan jaringan/timeout cukup dicoba satu kali lagi;
+                        // setelah itu OpenAI mengambil alih agar koreksi tidak menggantung.
+                        maxRetries: 1,
+                        timeoutMs: 30000
                     });
                 } catch (networkError) {
                     console.error('Gemini network error:', networkError);
@@ -3858,6 +3863,88 @@ Kembalikan HANYA JSON valid dengan format:
                 ` Model yang dicoba: ${attempted.join(', ')}.` +
                 ` Jika semuanya 404, masalahnya hampir pasti pada akses model/project API key, bukan pada prompt LMS.`
             );
+        };
+
+        // --- PEMILIH AI OTOMATIS: GEMINI UTAMA, OPENAI CADANGAN ---
+        // Setelah Gemini gagal, gunakan OpenAI untuk beberapa menit berikutnya agar
+        // setiap komentar lanjutan tidak mengulang rangkaian timeout Gemini.
+        window.aiFallbackCooldownUntil = 0;
+        window.AI_FALLBACK_COOLDOWN_MS = 5 * 60 * 1000;
+        window.lastAIProvider = 'Gemini';
+
+        window.panggilOpenAICadangan = async function(promptText) {
+            if (!auth.currentUser) {
+                throw new Error('Sesi login guru tidak aktif. Silakan keluar lalu masuk kembali.');
+            }
+            const idToken = await auth.currentUser.getIdToken();
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 12000);
+            let response;
+            try {
+                response = await fetch('/.netlify/functions/openai-fallback', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + idToken
+                    },
+                    body: JSON.stringify({prompt: String(promptText || '')}),
+                    signal: controller.signal
+                });
+            } catch (error) {
+                if (error?.name === 'AbortError') {
+                    throw new Error('Permintaan ke AI cadangan OpenAI melewati batas waktu.');
+                }
+                throw new Error('Tidak dapat menghubungi fungsi Netlify untuk OpenAI: ' + String(error?.message || error));
+            } finally {
+                clearTimeout(timer);
+            }
+
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(String(payload?.error || ('OpenAI cadangan gagal (HTTP ' + response.status + ').')));
+            }
+            const text = String(payload?.text || '').trim();
+            if (!text) throw new Error('OpenAI cadangan tidak mengembalikan teks koreksi.');
+            return text;
+        };
+
+        window.panggilAIGemini = async function(promptText, apiKey, options = {}) {
+            if (!String(promptText || '').trim()) throw new Error('Prompt AI kosong.');
+
+            // Jika Gemini baru saja gagal, langsung gunakan OpenAI pada tahapan AI berikutnya.
+            if (Date.now() < Number(window.aiFallbackCooldownUntil || 0)) {
+                try {
+                    const text = await window.panggilOpenAICadangan(promptText);
+                    window.lastAIProvider = 'OpenAI (cadangan)';
+                    return text;
+                } catch (openAIError) {
+                    window.aiFallbackCooldownUntil = 0;
+                    throw openAIError;
+                }
+            }
+
+            try {
+                const text = await window.panggilGeminiSaja(promptText, apiKey, options);
+                window.lastAIProvider = 'Gemini';
+                return text;
+            } catch (geminiError) {
+                console.warn('Gemini gagal; mengalihkan permintaan ke OpenAI:', geminiError);
+                try {
+                    const text = await window.panggilOpenAICadangan(promptText);
+                    window.aiFallbackCooldownUntil = Date.now() + window.AI_FALLBACK_COOLDOWN_MS;
+                    window.lastAIProvider = 'OpenAI (cadangan)';
+                    return text;
+                } catch (openAIError) {
+                    window.aiFallbackCooldownUntil = 0;
+                    const combined = new Error(
+                        'Gemini gagal: ' + String(geminiError?.message || geminiError) +
+                        '. OpenAI cadangan juga gagal: ' + String(openAIError?.message || openAIError)
+                    );
+                    combined.code = 'AI_PROVIDERS_UNAVAILABLE';
+                    combined.cause = openAIError;
+                    throw combined;
+                }
+            }
         };
 
         // --- FUNGSI NAVIGASI & UI ---
@@ -7148,10 +7235,8 @@ Jangan menambahkan teks di luar JSON.`;
             } catch (e) {
                 console.error('Gagal memuat API Key:', e);
             }
-            if (!apiKey) {
-                alert('API Key Gemini belum disimpan. Buka Pengaturan Sistem → Integrasi Asisten AI.');
-                return;
-            }
+            // Gemini boleh kosong; pemanggil AI akan mengaktifkan OpenAI sebagai cadangan.
+
 
             const daftarEsai = dataSiswa.detail_jawaban
                 .map((item, idx) => ({ item, idx }))
@@ -7262,14 +7347,8 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
                 console.error('Gagal memuat API Key Gemini:', e);
             }
 
-            if (!apiKey) {
-                await updateDoc(doc(db, 'jawaban_ujian', docJawabanId), {
-                    status_koreksi: 'Menunggu koreksi AI (API Key belum tersedia)',
-                    koreksi_ai_otomatis: false,
-                    terakhir_dihitung: new Date().toISOString()
-                });
-                throw new Error('API Key Gemini belum tersedia. Jawaban tetap tersimpan dan dapat dikoreksi dari menu Guru.');
-            }
+            // Jika Gemini tidak memiliki key, OpenAI cadangan tetap dapat melakukan koreksi.
+
 
             const daftarEsai = dataUjian.detail_jawaban
                 .map((item, idx) => ({ item, idx }))
@@ -7415,7 +7494,7 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
                 let apiKey = '';
                 const keySnap = await getDoc(doc(db, 'pengaturan', 'api_key_ai'));
                 if (keySnap.exists()) apiKey = String(keySnap.data().key || '').trim();
-                if (!apiKey) throw new Error('API Key Gemini belum disimpan.');
+                // API Key Gemini boleh kosong; OpenAI server-side akan mengambil alih bila tersedia.
 
                 const dataSiswa = window.dataJawabanGlobal[indexSiswa];
                 const dataSoal = dataSiswa?.detail_jawaban?.[indexSoal];
@@ -7467,7 +7546,7 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
 
                 await window.simpanHasilKoreksiAI(indexSiswa, indexSoal, hasil);
                 const ringkasan = await window.hitungDanSimpanNilaiKeseluruhanUjian(indexSiswa);
-                divHasil.innerHTML = `<div class="alert alert-success p-3 mb-0 shadow-sm"><strong class="text-primary">Nilai: ${hasil.nilai}</strong><br><strong class="text-secondary">Komentar:</strong> ${hasil.komentar}<hr class="my-2"><small>Nilai keseluruhan ujian: <strong>${ringkasan.nilaiKeseluruhan ?? 'Menunggu semua esai selesai'}</strong></small></div>`;
+                divHasil.innerHTML = `<div class="alert alert-success p-3 mb-0 shadow-sm"><strong class="text-primary">Nilai: ${hasil.nilai}</strong><br><strong class="text-secondary">Komentar:</strong> ${hasil.komentar}<hr class="my-2"><small>AI digunakan: <strong>${window.lastAIProvider || 'Gemini'}</strong><br>Nilai keseluruhan ujian: <strong>${ringkasan.nilaiKeseluruhan ?? 'Menunggu semua esai selesai'}</strong></small></div>`;
             } catch (error) {
                 console.error('Koreksi esai AI gagal:', error);
                 divHasil.innerHTML = `<div class="alert alert-danger p-3 mb-0"><strong>Gagal menghubungi AI:</strong><br>${error?.message || 'Kesalahan tidak diketahui.'}</div>`;
@@ -7490,7 +7569,7 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
                 ? { ...hasil }
                 : { nilai: 0, komentar: String(hasil || '') };
             const komentarAwal = String(data.komentar || '').trim();
-            if (!komentarAwal || !apiKey) return data;
+            if (!komentarAwal) return data;
 
             // Komentar status khusus tidak perlu diperpanjang.
             if (/^(jawaban\s+siswa\s+kosong|tidak\s+dijawab|tidak\s+ada\s+jawaban)/i.test(komentarAwal)) return data;
@@ -7553,7 +7632,7 @@ Balas HANYA pembahasan akhir, tanpa label, tanpa Markdown, tanpa tanda kutip.`;
         window.pastikanKomentarBahasaIndonesia = async function(hasil, apiKey) {
             const data = hasil && typeof hasil === 'object' ? { ...hasil } : { nilai: 0, komentar: String(hasil || '') };
             const komentar = String(data.komentar || '').trim();
-            if (!komentar || !apiKey) return data;
+            if (!komentar) return data;
 
             const hitung = (regex) => (komentar.match(regex) || []).length;
             const jumlahInggris = hitung(/\b(the|and|but|lack|lacks|explanation|points?|answer|student|correct|incorrect|because|needs?|should|good|very|mentioned|concrete|examples?|shows?|understanding|however|more|detail|detailed|reason|relevant|response|score)\b/gi);
@@ -7669,10 +7748,8 @@ window.parseHasilKoreksiAI = function(aiText) {
             } catch (e) {
                 console.error('Gagal memuat API Key Gemini:', e);
             }
-            if (!apiKey) {
-                alert('API Key Gemini belum tersedia. Buka Pengaturan Sistem → Integrasi Asisten AI.');
-                return;
-            }
+            // OpenAI cadangan dapat melengkapi komentar walau key Gemini kosong.
+
 
             const btn = document.getElementById(`btn_lengkapi_komentar_${indexSiswa}_${indexSoal}`);
             const btnAwal = btn?.innerHTML || '🔄 Lengkapi Komentar';
