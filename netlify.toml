@@ -1,0 +1,5 @@
+# Netlify configuration for the static Dashboard PAK site and serverless functions.
+# Keep the function source directory explicit so Netlify packages it on every build.
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
