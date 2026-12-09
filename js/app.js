@@ -3971,7 +3971,7 @@ Kembalikan HANYA JSON valid dengan format:
         };
 
         window.ambilKonfigurasiUntukRouterAI = async function() {
-            return await window.ambilKonfigurasiAPIAI(true);
+            return await window.ambilKonfigurasiAPIAI(false);
         };
 
         window.aiBacaTeksChatResponse = function(data) {
@@ -7927,11 +7927,12 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
 
             btn.innerHTML = '⏳ Menilai...';
             btn.disabled = true;
+            window.aiCurrentProgressEl = divHasil;
             try {
                 let apiKey = '';
                 const keySnap = await getDoc(doc(db, 'pengaturan', 'api_key_ai'));
                 if (keySnap.exists()) apiKey = String(keySnap.data().key || '').trim();
-                // API Key Gemini boleh kosong; OpenAI server-side akan mengambil alih bila tersedia.
+                // Provider multi-AI akan memilih layanan dan kunci yang tersedia secara otomatis.
 
                 const dataSiswa = window.dataJawabanGlobal[indexSiswa];
                 const dataSoal = dataSiswa?.detail_jawaban?.[indexSoal];
@@ -7988,6 +7989,7 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
                 console.error('Koreksi esai AI gagal:', error);
                 divHasil.innerHTML = `<div class="alert alert-danger p-3 mb-0"><strong>Gagal menghubungi AI:</strong><br>${error?.message || 'Kesalahan tidak diketahui.'}</div>`;
             } finally {
+                window.aiCurrentProgressEl = null;
                 btn.innerHTML = '↻ Evaluasi Soal Ini';
                 btn.disabled = false;
             }
