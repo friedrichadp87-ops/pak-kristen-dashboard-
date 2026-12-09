@@ -17,7 +17,7 @@ function jsonResponse(statusCode, payload, origin) {
             "Cache-Control": "no-store",
             "Access-Control-Allow-Origin": origin || MAIN_SITE_ORIGIN,
             "Access-Control-Allow-Headers": "Content-Type, Authorization",
-            "Access-Control-Allow-Methods": "POST, OPTIONS",
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
             "Vary": "Origin"
         },
         body: JSON.stringify(payload)
@@ -38,11 +38,46 @@ exports.handler = async function(event) {
         if (!originDiizinkan(origin)) return jsonResponse(403, { error: "Origin tidak diizinkan." }, MAIN_SITE_ORIGIN);
         return jsonResponse(204, {}, origin || MAIN_SITE_ORIGIN);
     }
-    if (event.httpMethod !== "POST") {
+    if (!["GET", "POST"].includes(event.httpMethod)) {
         return jsonResponse(405, { error: "Metode tidak diizinkan." }, origin || MAIN_SITE_ORIGIN);
     }
     if (!originDiizinkan(origin)) {
         return jsonResponse(403, { error: "Domain aplikasi tidak diizinkan mengakses layanan AI." }, MAIN_SITE_ORIGIN);
+    }
+
+    const authHeader = event.headers?.authorization || event.headers?.Authorization || "";
+    const idToken = String(authHeader).replace(/^Bearer\\s+/i, "").trim();
+    if (!idToken) {
+        return jsonResponse(401, { error: "Sesi login guru tidak ditemukan. Silakan masuk kembali." }, origin);
+    }
+
+    // Status dapat diperiksa dari halaman Pengaturan tanpa pernah mengirimkan isi API Key.
+    if (event.httpMethod === "GET") {
+        try {
+            const verifyResponse = await fetch(
+                "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + encodeURIComponent(FIREBASE_WEB_API_KEY),
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ idToken })
+                }
+            );
+            const verified = await verifyResponse.json().catch(() => ({}));
+            const user = Array.isArray(verified?.users) ? verified.users[0] : null;
+            if (!verifyResponse.ok || !user || user.disabled === true) {
+                return jsonResponse(401, { error: "Sesi login guru tidak valid atau sudah berakhir." }, origin);
+            }
+            const configured = Boolean(String(process.env.OPENAI_API_KEY || "").trim())
+                && String(process.env.OPENAI_FALLBACK_ENABLED || "true").toLowerCase() !== "false";
+            return jsonResponse(200, {
+                configured,
+                model: OPENAI_MODEL,
+                message: configured ? "OpenAI siap digunakan sebagai cadangan." : "OPENAI_API_KEY belum disiapkan."
+            }, origin);
+        } catch (error) {
+            console.error("OpenAI status check error:", error?.message || error);
+            return jsonResponse(502, { error: "Tidak dapat memeriksa status OpenAI saat ini." }, origin);
+        }
     }
 
     if (String(process.env.OPENAI_FALLBACK_ENABLED || "true").toLowerCase() === "false") {
@@ -51,12 +86,6 @@ exports.handler = async function(event) {
     const openAiKey = String(process.env.OPENAI_API_KEY || "").trim();
     if (!openAiKey) {
         return jsonResponse(503, { error: "API Key OpenAI belum dipasang di Netlify Environment Variables (OPENAI_API_KEY)." }, origin);
-    }
-
-    const authHeader = event.headers?.authorization || event.headers?.Authorization || "";
-    const idToken = String(authHeader).replace(/^Bearer\s+/i, "").trim();
-    if (!idToken) {
-        return jsonResponse(401, { error: "Sesi login guru tidak ditemukan. Silakan masuk kembali." }, origin);
     }
 
     try {
