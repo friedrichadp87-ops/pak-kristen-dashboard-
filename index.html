@@ -1374,7 +1374,7 @@
                         </div>
 
                         <div class="mb-3">
-                            <label class="form-label fw-bold small" for="inputApiKeyOpenRouter">4. OpenRouter API Key <span class="text-muted fw-normal">(Vision dan teks gratis)</span></label>
+                            <label class="form-label fw-bold small" for="inputApiKeyOpenRouter">4. OpenRouter API Key <span class="text-muted fw-normal">(model Free/Router untuk Vision & teks)</span></label>
                             <input type="password" id="inputApiKeyOpenRouter" class="form-control" autocomplete="new-password" placeholder="sk-or-...">
                             <div id="statusKeyOpenRouter" class="small text-muted mt-1">Status: belum diperiksa</div>
                             <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" class="small">Buat API Key OpenRouter</a>
@@ -1382,7 +1382,7 @@
 
                         <button id="btnSimpanPengaturanAPIAI" type="button" class="btn btn-primary fw-bold w-100" onclick="window.simpanPengaturanAPIAI()">💾 Simpan Pengaturan API</button>
                         <div class="alert alert-info small mt-3 mb-0">
-                            Kunci disimpan pada dokumen pengaturan AI Firebase yang sama dengan Gemini. Ekstraksi DOCX/PDF digital dilakukan lokal tanpa token AI; perapian teks menjadi JSON tetap memakai token AI teks. Foto/scan menggunakan jalur Vision.
+                            Kunci disimpan pada dokumen pengaturan AI Firebase yang sama dengan Gemini. Ekstraksi DOCX/PDF digital dilakukan lokal tanpa token AI; perapian teks menjadi JSON tetap memakai token AI teks. Foto/scan menggunakan jalur Vision. Provider Free tetap memiliki batas request/token harian; saat penuh, sistem otomatis mencoba provider berikutnya.
                         </div>
                     </div>
                 </div>
