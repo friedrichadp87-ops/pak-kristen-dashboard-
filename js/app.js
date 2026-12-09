@@ -2153,6 +2153,103 @@ Jawab HANYA JSON valid dengan tiga properti string persis seperti berikut: {"nam
             if (text.length > 150000) throw new Error('Isi dokumen Word terlalu panjang (' + text.length.toLocaleString('id-ID') + ' karakter). Pecah dokumen menjadi beberapa file yang lebih kecil.');
             return {text, messages:Array.isArray(hasil.messages) ? hasil.messages : []};
         };
+        // --- EKSTRAKSI DOKUMEN LOKAL: DOCX/PDF DIGITAL TANPA VISION AI ---
+        window._ekstrakTeksPdfLokal = async function(file, options = {}) {
+            if (!window.pdfjsLib || typeof window.pdfjsLib.getDocument !== 'function') {
+                throw new Error('Library PDF.js belum berhasil dimuat. Muat ulang halaman dan periksa koneksi internet.');
+            }
+            if (!file || typeof file.arrayBuffer !== 'function') throw new Error('File PDF tidak dapat dibaca browser.');
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+                'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+            const pdf = await window.pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+            const halamanTeks = [];
+            let totalKarakter = 0;
+            for (let pageNo = 1; pageNo <= pdf.numPages; pageNo++) {
+                const page = await pdf.getPage(pageNo);
+                const content = await page.getTextContent();
+                const lines = [];
+                let line = [];
+                (content.items || []).forEach(item => {
+                    const text = String(item?.str || '').trim();
+                    if (text) line.push(text);
+                    if (item?.hasEOL && line.length) {
+                        lines.push(line.join(' '));
+                        line = [];
+                    }
+                });
+                if (line.length) lines.push(line.join(' '));
+                const text = lines.join('\n').trim();
+                halamanTeks.push('--- HALAMAN ' + pageNo + ' ---\n' + text);
+                totalKarakter += text.replace(/\s/g,'').length;
+            }
+            const combinedText = halamanTeks.filter(Boolean).join('\n\n').trim();
+            const minimumDigitalText = Number(options.minimumDigitalText || 60);
+
+            // PDF digital: teks dibaca dari layer teks PDF, tidak dikirim sebagai gambar ke Vision.
+            if (combinedText.length >= minimumDigitalText && totalKarakter >= minimumDigitalText) {
+                return {kind:'text',text:combinedText,pages:pdf.numPages,scanned:false,images:[]};
+            }
+
+            // PDF scan/foto: render halaman secara lokal ke JPG agar hanya gambar yang dikirim ke Vision.
+            const maxPages = Math.max(1,Math.min(20,Number(options.maxRasterPages || 12)));
+            if (pdf.numPages > maxPages) {
+                throw new Error('PDF terdeteksi sebagai hasil scan dan memiliki ' + pdf.numPages + ' halaman. Maksimal ' + maxPages + ' halaman per proses agar foto tidak terlalu berat. Pecah PDF menjadi beberapa bagian.');
+            }
+            const images = [];
+            for (let pageNo = 1; pageNo <= pdf.numPages; pageNo++) {
+                const page = await pdf.getPage(pageNo);
+                const scale = Number(options.renderScale || 1.35);
+                const viewport = page.getViewport({scale});
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.ceil(viewport.width);
+                canvas.height = Math.ceil(viewport.height);
+                const context = canvas.getContext('2d',{alpha:false});
+                await page.render({canvasContext:context,viewport}).promise;
+                images.push({
+                    dataUrl:canvas.toDataURL('image/jpeg',0.82),
+                    mimeType:'image/jpeg',
+                    label:'Halaman ' + pageNo + ' dari ' + pdf.numPages
+                });
+                canvas.width = 0;
+                canvas.height = 0;
+            }
+            return {
+                kind:'vision',
+                text:'',
+                pages:pdf.numPages,
+                scanned:true,
+                images
+            };
+        };
+
+        window._siapkanDokumenAI = async function(file, options = {}) {
+            if (!file) throw new Error('File belum dipilih.');
+            const name = String(file.name || 'dokumen').toLowerCase();
+            const mime = String(file.type || '').toLowerCase();
+            const isDocx = name.endsWith('.docx') || mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+            const isPdf = name.endsWith('.pdf') || mime === 'application/pdf';
+            const isImage = mime.startsWith('image/') || /\.(jpg|jpeg|png|webp|bmp)$/i.test(name);
+
+            if (isDocx) {
+                const result = await window._ekstrakTeksDocxKunci(file);
+                return {kind:'text',text:result.text,images:[],warnings:result.messages || [],source:'DOCX'};
+            }
+            if (isPdf) {
+                return await window._ekstrakTeksPdfLokal(file,options);
+            }
+            if (isImage) {
+                const dataUrl = await new Promise((resolve,reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(String(reader.result || ''));
+                    reader.onerror = () => reject(new Error('Gagal membaca file gambar: ' + String(file.name || '')));
+                    reader.readAsDataURL(file);
+                });
+                return {kind:'vision',text:'',images:[{dataUrl,mimeType:mime || 'image/jpeg',label:String(file.name || 'Foto')}],source:'IMAGE'};
+            }
+            throw new Error('Format file tidak didukung. Gunakan DOCX, PDF, JPG, PNG, atau WEBP.');
+        };
+
         // Membaca dokumen Kunci Jawaban KKG SD (kelas 1-6) secara otomatis.
         // Format yang didukung: satu PDF berisi beberapa halaman/kelas, misalnya
         // "KUNCI JAWABAN SOAL ASTS SEMESTER GANJIL - KELAS I" sampai KELAS VI.
@@ -3865,94 +3962,347 @@ Kembalikan HANYA JSON valid dengan format:
             );
         };
 
-        // --- PEMILIH AI OTOMATIS: GEMINI UTAMA, OPENAI CADANGAN ---
-        // Setelah Gemini gagal, gunakan OpenAI untuk beberapa menit berikutnya agar
-        // setiap komentar lanjutan tidak mengulang rangkaian timeout Gemini.
-        window.aiFallbackCooldownUntil = 0;
-        window.AI_FALLBACK_COOLDOWN_MS = 5 * 60 * 1000;
-        window.lastAIProvider = 'Gemini';
+        // --- MULTI-PROVIDER AI FAILOVER: PIPELINE TEKS DAN VISION ---
+        window.lastAIProvider = '';
+        window.lastAIModel = '';
+        window.aiCurrentProgressEl = null;
 
-        window.panggilOpenAICadangan = async function(promptText) {
-            if (!auth.currentUser) {
-                throw new Error('Sesi login guru tidak aktif. Silakan keluar lalu masuk kembali.');
-            }
-            const configSnap = await getDoc(doc(db, 'pengaturan', 'api_key_ai'));
-            const openAIKey = configSnap.exists()
-                ? String(configSnap.data()?.openai_key || '').trim()
-                : '';
-            if (!openAIKey) {
-                throw new Error('API Key OpenAI belum disimpan. Buka Pengaturan Sistem → AI Cadangan: OpenAI.');
-            }
+        window.aiNotifyProviderStatus = function(message) {
+            const text = String(message || '');
+            window.lastAIStatus = text;
+            const target = window.aiCurrentProgressEl;
+            if (target) target.textContent = text;
+            ['statusImportSoalAI','statusBacaKunci'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el && el.offsetParent !== null) el.textContent = text;
+            });
+            document.querySelectorAll('[id^="progres_batch_ai_"]').forEach(el => {
+                if (el.offsetParent !== null && el !== target) el.textContent = text;
+            });
+        };
 
-            const idToken = await auth.currentUser.getIdToken();
+        window.ambilKonfigurasiUntukRouterAI = async function() {
+            return await window.ambilKonfigurasiAPIAI(true);
+        };
+
+        window.aiBacaTeksChatResponse = function(data) {
+            const content = data?.choices?.[0]?.message?.content;
+            if (typeof content === 'string') return content.trim();
+            if (Array.isArray(content)) {
+                return content.map(part => typeof part === 'string' ? part : (part?.text || '')).join('').trim();
+            }
+            return '';
+        };
+
+        window.aiRequestJSON = async function(url, apiKey, body, timeoutMs = 45000, extraHeaders = {}) {
             const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 12000);
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
             let response;
             try {
-                response = await fetch('/.netlify/functions/openai-fallback', {
+                response = await fetch(url, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
-                        'Authorization': 'Bearer ' + idToken
+                        'Authorization': 'Bearer ' + apiKey,
+                        ...extraHeaders
                     },
-                    body: JSON.stringify({prompt: String(promptText || ''), apiKey: openAIKey}),
+                    body: JSON.stringify(body),
                     signal: controller.signal
                 });
             } catch (error) {
-                if (error?.name === 'AbortError') {
-                    throw new Error('Permintaan ke AI cadangan OpenAI melewati batas waktu.');
+                const wrapped = new Error(error?.name === 'AbortError'
+                    ? 'Permintaan melewati batas waktu ' + Math.round(timeoutMs / 1000) + ' detik.'
+                    : 'Koneksi provider gagal: ' + String(error?.message || error));
+                wrapped.status = 0;
+                wrapped.cause = error;
+                throw wrapped;
+            } finally {
+                clearTimeout(timer);
+            }
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok || payload?.error) {
+                const providerError = new Error(String(payload?.error?.message || payload?.error || ('HTTP ' + response.status)));
+                providerError.status = Number(response.status || payload?.error?.code || 0);
+                providerError.code = payload?.error?.code || '';
+                throw providerError;
+            }
+            return payload;
+        };
+
+        window.aiRequestGemini = async function(promptText, apiKey, images = [], options = {}) {
+            if (!apiKey) throw new Error('Gemini API Key kosong.');
+            const parts = [{text:String(promptText || '')}];
+            (Array.isArray(images) ? images : []).forEach((item, index) => {
+                const dataUrl = String(item?.dataUrl || '');
+                if (!dataUrl) throw new Error('Gambar ke-' + (index + 1) + ' kosong.');
+                const mime = String(item?.mimeType || 'image/jpeg').toLowerCase();
+                if (!(mime.startsWith('image/') || mime === 'application/pdf')) {
+                    throw new Error('Format gambar tidak didukung oleh Gemini: ' + mime);
                 }
-                throw new Error('Tidak dapat menghubungi fungsi Netlify untuk OpenAI: ' + String(error?.message || error));
+                if (item?.label) parts.push({text:String(item.label)});
+                parts.push({
+                    inline_data: {
+                        mime_type:mime,
+                        data:dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl
+                    }
+                });
+            });
+            const generationConfig = {
+                temperature: Number.isFinite(Number(options?.temperature)) ? Number(options.temperature) : 0.1,
+                maxOutputTokens: Number.isFinite(Number(options?.maxOutputTokens))
+                    ? Math.max(256, Math.min(16384, Math.round(Number(options.maxOutputTokens))))
+                    : 4096
+            };
+            if (options?.responseMimeType) generationConfig.responseMimeType = String(options.responseMimeType);
+            if (options?.responseSchema && typeof options.responseSchema === 'object') {
+                generationConfig.responseSchema = options.responseSchema;
+            }
+
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 30000);
+            let response;
+            try {
+                response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+                    method:'POST',
+                    headers:{'Content-Type':'application/json','x-goog-api-key':String(apiKey).trim()},
+                    body:JSON.stringify({contents:[{role:'user',parts}],generationConfig}),
+                    signal:controller.signal
+                });
+            } catch (error) {
+                const wrapped = new Error(error?.name === 'AbortError'
+                    ? 'Gemini melewati batas waktu 30 detik.'
+                    : 'Koneksi Gemini gagal: ' + String(error?.message || error));
+                wrapped.status = 0;
+                wrapped.cause = error;
+                throw wrapped;
             } finally {
                 clearTimeout(timer);
             }
 
             const payload = await response.json().catch(() => ({}));
-            if (!response.ok) {
-                throw new Error(String(payload?.error || ('OpenAI cadangan gagal (HTTP ' + response.status + ').')));
+            if (!response.ok || payload?.error) {
+                const providerError = new Error(String(payload?.error?.message || ('Gemini HTTP ' + response.status)));
+                providerError.status = Number(response.status || payload?.error?.code || 0);
+                providerError.code = payload?.error?.status || '';
+                throw providerError;
             }
-            const text = String(payload?.text || '').trim();
-            if (!text) throw new Error('OpenAI cadangan tidak mengembalikan teks koreksi.');
-            return text;
+            const candidate = payload?.candidates?.[0];
+            const finishReason = String(candidate?.finishReason || '').toUpperCase();
+            const resultText = (candidate?.content?.parts || []).map(part => part?.text || '').join('').trim();
+            window.lastGeminiTruncated = finishReason === 'MAX_TOKENS';
+            window.lastGeminiFinishReason = finishReason;
+            window.lastGeminiModel = 'gemini-2.5-flash';
+            if (!resultText) {
+                const error = new Error('Gemini tidak mengembalikan teks' + (finishReason ? ' (' + finishReason + ')' : '') + '.');
+                error.status = finishReason === 'MAX_TOKENS' ? 413 : 502;
+                error.code = finishReason;
+                throw error;
+            }
+            return resultText;
         };
 
-                window.panggilAIGemini = async function(promptText, apiKey, options = {}) {
+        window.aiRequestOpenAICompatible = async function(provider, key, model, promptText, images = [], options = {}) {
+            const imageList = Array.isArray(images) ? images : [];
+            let content = String(promptText || '');
+            if (imageList.length) {
+                content = [{type:'text',text:String(promptText || '')}];
+                imageList.forEach((item,index) => {
+                    const dataUrl = String(item?.dataUrl || '');
+                    const mime = String(item?.mimeType || 'image/jpeg').toLowerCase();
+                    if (!dataUrl || !mime.startsWith('image/')) {
+                        throw new Error('Jalur OpenRouter Vision memerlukan data gambar JPG/PNG. PDF scan harus dirender lokal terlebih dahulu.');
+                    }
+                    const imageUrl = dataUrl.startsWith('data:') ? dataUrl : 'data:' + mime + ';base64,' + dataUrl;
+                    content.push({type:'image_url',image_url:{url:imageUrl}});
+                });
+            }
+            const maxTokens = Number.isFinite(Number(options?.maxOutputTokens))
+                ? Math.max(256, Math.min(12000, Math.round(Number(options.maxOutputTokens))))
+                : 4096;
+            // Payload sengaja menggunakan subset umum Chat Completions: model/messages/temperature.
+            // Tidak pernah mengirim logprobs atau logit_bias agar kompatibel dengan Groq dan OpenRouter.
+            const payload = await window.aiRequestJSON(
+                provider.endpoint,
+                key,
+                {
+                    model,
+                    messages:[{role:'user',content}],
+                    temperature:Number.isFinite(Number(options?.temperature)) ? Number(options.temperature) : 0.1,
+                    max_tokens:maxTokens
+                },
+                45000,
+                provider.headers || {}
+            );
+            const answer = window.aiBacaTeksChatResponse(payload);
+            if (!answer) throw new Error(provider.name + ' tidak mengembalikan teks.');
+            return answer;
+        };
+
+        window.callTextAI = async function(promptText, options = {}) {
             if (!String(promptText || '').trim()) throw new Error('Prompt AI kosong.');
+            const config = await window.ambilKonfigurasiUntukRouterAI();
+            const failures = [];
+            const groqEndpoint = 'https://api.groq.com/openai/v1/chat/completions';
+            const openRouterEndpoint = 'https://openrouter.ai/api/v1/chat/completions';
+            const groqModels = [
+                {model:'openai/gpt-oss-120b',name:'Groq GPT-OSS 120B'},
+                {model:'qwen/qwen3.8-27b',name:'Groq Qwen 3.8 27B'},
+                // llama-3.1-8b-instant sudah dihentikan; pengganti resmi Groq adalah GPT-OSS 20B.
+                {model:'openai/gpt-oss-20b',name:'Groq GPT-OSS 20B (pengganti Llama 3.1 8B)'}
+            ];
 
-            // Jika Gemini baru saja gagal, langsung gunakan OpenAI pada tahapan AI berikutnya.
-            if (Date.now() < Number(window.aiFallbackCooldownUntil || 0)) {
+            for (const item of groqModels) {
+                if (!config.groq_key) break;
                 try {
-                    const text = await window.panggilOpenAICadangan(promptText);
-                    window.lastAIProvider = 'OpenAI (cadangan)';
-                    return text;
-                } catch (openAIError) {
-                    window.aiFallbackCooldownUntil = 0;
-                    throw openAIError;
-                }
-            }
-
-            try {
-                const text = await window.panggilGeminiSaja(promptText, apiKey, options);
-                window.lastAIProvider = 'Gemini';
-                return text;
-            } catch (geminiError) {
-                console.warn('Gemini gagal; mengalihkan permintaan ke OpenAI:', geminiError);
-                try {
-                    const text = await window.panggilOpenAICadangan(promptText);
-                    window.aiFallbackCooldownUntil = Date.now() + window.AI_FALLBACK_COOLDOWN_MS;
-                    window.lastAIProvider = 'OpenAI (cadangan)';
-                    return text;
-                } catch (openAIError) {
-                    window.aiFallbackCooldownUntil = 0;
-                    const combined = new Error(
-                        'Gemini gagal: ' + String(geminiError?.message || geminiError) +
-                        '. OpenAI cadangan juga gagal: ' + String(openAIError?.message || openAIError)
+                    window.aiNotifyProviderStatus('Mencoba ' + item.name + ' untuk pemrosesan teks...');
+                    const result = await window.aiRequestOpenAICompatible(
+                        {name:item.name,endpoint:groqEndpoint},
+                        config.groq_key,item.model,promptText,[],options
                     );
-                    combined.code = 'AI_PROVIDERS_UNAVAILABLE';
-                    combined.cause = openAIError;
-                    throw combined;
+                    window.lastAIProvider = 'Groq';
+                    window.lastAIModel = item.model;
+                    window.aiNotifyProviderStatus('✅ Teks diproses oleh ' + item.name + '.');
+                    return result;
+                } catch (error) {
+                    failures.push(item.name + ': ' + String(error?.message || error));
+                    const status = error?.status ? 'HTTP ' + error.status : 'gangguan koneksi';
+                    window.aiNotifyProviderStatus(item.name + ' gagal (' + status + '), beralih otomatis ke provider teks berikutnya...');
                 }
             }
+
+            if (config.openrouter_key) {
+                const routerModels = [
+                    {model:'openrouter/free',name:'OpenRouter Free Router'}
+                ];
+                for (const item of routerModels) {
+                    try {
+                        window.aiNotifyProviderStatus(item.name + ' sedang memproses teks...');
+                        const result = await window.aiRequestOpenAICompatible(
+                            {
+                                name:item.name,
+                                endpoint:openRouterEndpoint,
+                                headers:{'HTTP-Referer':window.location.origin,'X-Title':'Dashboard PAK Kristen'}
+                            },
+                            config.openrouter_key,item.model,promptText,[],options
+                        );
+                        window.lastAIProvider = 'OpenRouter';
+                        window.lastAIModel = item.model;
+                        window.aiNotifyProviderStatus('✅ Teks diproses oleh ' + item.name + '.');
+                        return result;
+                    } catch (error) {
+                        failures.push(item.name + ': ' + String(error?.message || error));
+                        const status = error?.status ? 'HTTP ' + error.status : 'gangguan koneksi';
+                        window.aiNotifyProviderStatus(item.name + ' gagal (' + status + '), beralih otomatis ke Gemini...');
+                    }
+                }
+            }
+
+            const geminiKeys = [
+                {key:config.key,name:'Gemini Utama'},
+                {key:config.gemini_backup_key,name:'Gemini Cadangan'}
+            ].filter((item,index,list) => item.key && list.findIndex(x => x.key === item.key) === index);
+            for (const item of geminiKeys) {
+                try {
+                    window.aiNotifyProviderStatus(item.name + ' menjadi cadangan terakhir untuk teks...');
+                    const result = await window.aiRequestGemini(promptText,item.key,[],options);
+                    window.lastAIProvider = item.name;
+                    window.lastAIModel = 'gemini-2.5-flash';
+                    window.aiNotifyProviderStatus('✅ Teks diproses oleh ' + item.name + '.');
+                    return result;
+                } catch (error) {
+                    failures.push(item.name + ': ' + String(error?.message || error));
+                    const status = error?.status ? 'HTTP ' + error.status : 'gangguan koneksi';
+                    window.aiNotifyProviderStatus(item.name + ' gagal (' + status + ').');
+                }
+            }
+
+            const combined = new Error(
+                'Semua provider AI teks gagal atau belum memiliki API Key. ' + failures.join(' | ') +
+                ' Periksa kunci dan kuota Groq, OpenRouter, serta Gemini pada Pengaturan Sistem.'
+            );
+            combined.code = 'AI_TEXT_PROVIDERS_UNAVAILABLE';
+            throw combined;
+        };
+
+        window.callVisionAI = async function(promptText, imageFilesArray, options = {}) {
+            if (!String(promptText || '').trim()) throw new Error('Prompt AI Vision kosong.');
+            const images = Array.isArray(imageFilesArray)
+                ? imageFilesArray
+                : (typeof imageFilesArray === 'string' ? [{dataUrl:imageFilesArray,mimeType:'image/jpeg'}] : []);
+            if (!images.length) throw new Error('Tidak ada foto/gambar untuk dibaca.');
+            const config = await window.ambilKonfigurasiUntukRouterAI();
+            const failures = [];
+            const geminiKeys = [
+                {key:config.key,name:'Gemini Utama'},
+                {key:config.gemini_backup_key,name:'Gemini Cadangan'}
+            ].filter((item,index,list) => item.key && list.findIndex(x => x.key === item.key) === index);
+
+            for (const item of geminiKeys) {
+                try {
+                    window.aiNotifyProviderStatus(item.name + ' sedang membaca gambar...');
+                    const result = await window.aiRequestGemini(promptText,item.key,images,options);
+                    window.lastAIProvider = item.name;
+                    window.lastAIModel = 'gemini-2.5-flash';
+                    window.aiNotifyProviderStatus('✅ Gambar dibaca oleh ' + item.name + '.');
+                    return result;
+                } catch (error) {
+                    failures.push(item.name + ': ' + String(error?.message || error));
+                    const status = error?.status ? 'HTTP ' + error.status : 'gangguan koneksi';
+                    window.aiNotifyProviderStatus(item.name + ' penuh/gagal (' + status + '), beralih otomatis ke provider Vision berikutnya...');
+                }
+            }
+
+            if (config.openrouter_key) {
+                const openRouterModels = [
+                    {model:'google/gemma-4-26b-a4b-it:free',name:'OpenRouter Gemma 4 26B A4B Free'},
+                    {model:'openrouter/free',name:'OpenRouter Free Router'}
+                ];
+                for (const item of openRouterModels) {
+                    try {
+                        window.aiNotifyProviderStatus(item.name + ' sedang membaca foto...');
+                        const result = await window.aiRequestOpenAICompatible(
+                            {
+                                name:item.name,
+                                endpoint:'https://openrouter.ai/api/v1/chat/completions',
+                                headers:{'HTTP-Referer':window.location.origin,'X-Title':'Dashboard PAK Kristen'}
+                            },
+                            config.openrouter_key,item.model,promptText,images,options
+                        );
+                        window.lastAIProvider = 'OpenRouter';
+                        window.lastAIModel = item.model;
+                        window.aiNotifyProviderStatus('✅ Gambar dibaca oleh ' + item.name + '.');
+                        return result;
+                    } catch (error) {
+                        failures.push(item.name + ': ' + String(error?.message || error));
+                        const status = error?.status ? 'HTTP ' + error.status : 'gangguan koneksi';
+                        window.aiNotifyProviderStatus(item.name + ' gagal (' + status + '), mencoba model Vision gratis berikutnya...');
+                    }
+                }
+            }
+
+            const combined = new Error(
+                'Semua provider AI Vision gagal atau belum memiliki API Key. ' + failures.join(' | ') +
+                ' Periksa kunci dan kuota Gemini serta OpenRouter pada Pengaturan Sistem.'
+            );
+            combined.code = 'AI_VISION_PROVIDERS_UNAVAILABLE';
+            throw combined;
+        };
+
+        // Jembatan kompatibilitas untuk seluruh fitur lama yang masih memanggil nama fungsi Gemini.
+        window.panggilAIGemini = async function(promptText, legacyApiKey, options = {}) {
+            const actualOptions = legacyApiKey && typeof legacyApiKey === 'object' && !Array.isArray(legacyApiKey)
+                ? legacyApiKey
+                : options;
+            return await window.callTextAI(promptText,actualOptions || {});
+        };
+        window.panggilAIGeminiDenganGambar = async function(promptText, legacyApiKey, imageFilesArray, requestOptions = {}) {
+            let images = imageFilesArray;
+            let actualOptions = requestOptions;
+            if (typeof imageFilesArray === 'string') {
+                images = [{dataUrl:imageFilesArray,mimeType:typeof requestOptions === 'string' ? requestOptions : 'image/jpeg'}];
+                actualOptions = arguments[4] && typeof arguments[4] === 'object' ? arguments[4] : {};
+            }
+            return await window.callVisionAI(promptText,images,actualOptions || {});
         };
 
         // --- FUNGSI NAVIGASI & UI ---
@@ -4488,119 +4838,119 @@ Kembalikan HANYA JSON valid dengan format:
         };
 
         // --- FUNGSI API GEMINI (SIMPAN KE DATABASE) ---
-        window.simpanApiKeyAI = async function() {
-            const input = document.getElementById('inputApiKeyAI');
-            const key = input ? input.value.trim() : '';
+        // --- PENGATURAN MULTI-PROVIDER API KEY ---
+        // Disimpan bersama konfigurasi Gemini agar struktur dan izin Firestore lama tetap dipakai.
+        window.aiApiKeyConfigCache = null;
 
-            if (!key) {
-                alert('Kotak API Key Gemini tidak boleh kosong.');
-                return;
-            }
-
-            try {
-                await setDoc(doc(db, "pengaturan", "api_key_ai"), {
-                    key: key,
-                    model: window.lastGeminiModel || 'auto',
-                    updated_at: new Date().toISOString()
-                }, { merge: true });
-                if (input) input.value = '';
-                alert('API Key Gemini berhasil disimpan ke database Firebase.');
-                if (input) input.placeholder = 'API Key tersimpan. Tempel key baru untuk mengganti.';
-            } catch(e) {
-                console.error('Gagal menyimpan API Key Gemini:', e);
-                alert('Gagal menyimpan API Key: ' + e.message);
-            }
+        window.ambilKonfigurasiAPIAI = async function(forceRefresh = false) {
+            if (!forceRefresh && window.aiApiKeyConfigCache) return {...window.aiApiKeyConfigCache};
+            const snap = await getDoc(doc(db, 'pengaturan', 'api_key_ai'));
+            const config = snap.exists() ? (snap.data() || {}) : {};
+            window.aiApiKeyConfigCache = {
+                key: String(config.key || '').trim(),
+                gemini_backup_key: String(config.gemini_backup_key || '').trim(),
+                groq_key: String(config.groq_key || '').trim(),
+                openrouter_key: String(config.openrouter_key || '').trim(),
+                model: String(config.model || 'gemini-2.5-flash')
+            };
+            return {...window.aiApiKeyConfigCache};
         };
 
-        // --- PENGELOLA API KEY OPENAI (SECRET DI NETLIFY, BUKAN FIRESTORE) ---
-        // --- API KEY OPENAI: DISIMPAN SEPERTI API KEY GEMINI ---
-        // Menggunakan dokumen pengaturan AI yang sama agar izin Firestore untuk Gemini
-        // juga berlaku untuk OpenAI. Opsi merge menjaga kedua key tetap tersimpan.
-        window.muatStatusOpenAI = async function() {
-            const status = document.getElementById('statusOpenAIAPIKey');
-            if (!status) return;
-            try {
-                const snap = await getDoc(doc(db, 'pengaturan', 'api_key_ai'));
-                const key = snap.exists() ? String(snap.data()?.openai_key || '').trim() : '';
-                const input = document.getElementById('inputOpenAIAPIKey');
-                if (input && key) {
-                    input.value = key;
-                    input.placeholder = 'API Key tersimpan. Tempel key baru untuk mengganti.';
-                } else if (input) {
-                    input.value = '';
-                }
-                status.className = key
-                    ? 'small rounded p-2 mb-3 bg-success-subtle text-success'
-                    : 'small rounded p-2 mb-3 bg-warning-subtle text-warning-emphasis';
-                status.textContent = key
-                    ? '✅ API Key OpenAI sudah tersimpan. Tempel kunci baru di atas bila ingin mengganti.'
-                    : '⚠️ API Key OpenAI belum disimpan. Tempel kunci pada kolom di atas.';
-            } catch (error) {
-                status.className = 'small rounded p-2 mb-3 bg-warning-subtle text-warning-emphasis';
-                status.textContent = 'Tidak dapat membaca pengaturan API Key OpenAI: ' + String(error?.message || error);
-            }
+        window.perbaruiStatusKunciAI = function(config = {}) {
+            const items = [
+                ['statusKeyGeminiUtama', config.key, 'Gemini Utama'],
+                ['statusKeyGeminiCadangan', config.gemini_backup_key, 'Gemini Cadangan'],
+                ['statusKeyGroq', config.groq_key, 'Groq'],
+                ['statusKeyOpenRouter', config.openrouter_key, 'OpenRouter']
+            ];
+            items.forEach(([id, key, label]) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                const aktif = Boolean(String(key || '').trim());
+                el.className = 'small mt-1 ' + (aktif ? 'text-success fw-semibold' : 'text-muted');
+                el.textContent = aktif ? '✅ ' + label + ': API Key tersimpan' : '○ ' + label + ': belum diisi';
+            });
         };
 
-        window.simpanApiKeyOpenAI = async function() {
-            const input = document.getElementById('inputOpenAIAPIKey');
-            const button = document.getElementById('btnSimpanOpenAIAPIKey');
-            const key = String(input?.value || '').trim();
-            if (!key) {
-                alert('Kotak API Key OpenAI tidak boleh kosong.');
-                input?.focus();
+        window.simpanPengaturanAPIAI = async function() {
+            const values = {
+                key: String(document.getElementById('inputApiKeyAI')?.value || '').trim(),
+                gemini_backup_key: String(document.getElementById('inputApiKeyGeminiCadangan')?.value || '').trim(),
+                groq_key: String(document.getElementById('inputApiKeyGroq')?.value || '').trim(),
+                openrouter_key: String(document.getElementById('inputApiKeyOpenRouter')?.value || '').trim()
+            };
+            if (!Object.values(values).some(Boolean)) {
+                alert('Isi setidaknya satu API Key sebelum menyimpan pengaturan.');
                 return;
             }
-            if (!/^sk-[A-Za-z0-9_-]{20,}$/.test(key)) {
-                alert('Format API Key OpenAI tidak sesuai. Periksa kembali kunci yang ditempel.');
-                input?.focus();
+            if (values.groq_key && !values.groq_key.startsWith('gsk_')) {
+                alert('Format Groq API Key harus diawali gsk_. Periksa kembali kunci yang ditempel.');
                 return;
             }
-            if (!auth.currentUser) {
-                alert('Sesi login guru tidak ditemukan. Silakan masuk kembali.');
+            if (values.openrouter_key && !values.openrouter_key.startsWith('sk-or-')) {
+                alert('Format OpenRouter API Key harus diawali sk-or-. Periksa kembali kunci yang ditempel.');
                 return;
             }
 
-            const originalText = button?.textContent || 'Simpan API Key OpenAI';
+            const button = document.getElementById('btnSimpanPengaturanAPIAI');
+            const original = button?.textContent || 'Simpan Pengaturan API';
             if (button) {
                 button.disabled = true;
-                button.textContent = '⏳ Menyimpan...';
+                button.textContent = '⏳ Menyimpan pengaturan API...';
             }
             try {
-                await setDoc(doc(db, 'pengaturan', 'api_key_ai'), {
-                    openai_key: key,
-                    openai_updated_at: new Date().toISOString()
-                }, { merge: true });
-                if (input) {
-                    input.value = '';
-                    input.placeholder = 'API Key tersimpan. Tempel key baru untuk mengganti.';
-                }
-                const status = document.getElementById('statusOpenAIAPIKey');
-                if (status) {
-                    status.className = 'small rounded p-2 mb-3 bg-success-subtle text-success';
-                    status.textContent = '✅ API Key OpenAI berhasil disimpan ke pengaturan AI Firebase.';
-                }
-                alert('API Key OpenAI berhasil disimpan. OpenAI siap menjadi AI cadangan ketika Gemini gagal.');
+                const payload = {
+                    ...values,
+                    model: 'gemini-2.5-flash',
+                    updated_at: new Date().toISOString()
+                };
+                await setDoc(doc(db, 'pengaturan', 'api_key_ai'), payload, {merge:true});
+                window.aiApiKeyConfigCache = {...(window.aiApiKeyConfigCache || {}), ...values, model:'gemini-2.5-flash'};
+                window.perbaruiStatusKunciAI(window.aiApiKeyConfigCache);
+
+                // Kunci tetap terlihat di input password setelah disimpan agar admin dapat menggantinya.
+                ['inputApiKeyAI','inputApiKeyGeminiCadangan','inputApiKeyGroq','inputApiKeyOpenRouter']
+                    .forEach(id => {
+                        const el = document.getElementById(id);
+                        if (el) el.value = values[
+                            id === 'inputApiKeyAI' ? 'key' :
+                            id === 'inputApiKeyGeminiCadangan' ? 'gemini_backup_key' :
+                            id === 'inputApiKeyGroq' ? 'groq_key' : 'openrouter_key'
+                        ];
+                    });
+                alert('Pengaturan API berhasil disimpan ke Firebase. Jalur Vision dan Teks siap memakai provider yang memiliki kunci.');
             } catch (error) {
-                console.error('Gagal menyimpan API Key OpenAI:', error);
-                alert('Gagal menyimpan API Key OpenAI: ' + String(error?.message || error));
+                console.error('Gagal menyimpan pengaturan API:', error);
+                alert('Gagal menyimpan pengaturan API: ' + String(error?.message || error));
             } finally {
                 if (button) {
                     button.disabled = false;
-                    button.textContent = originalText;
+                    button.textContent = original;
                 }
             }
         };
 
-                window.muatApiKeyAI = async function() {
+        // Kompatibilitas dengan tombol/skrip lama yang masih memanggil fungsi Gemini tunggal.
+        window.simpanApiKeyAI = window.simpanPengaturanAPIAI;
+
+        window.muatApiKeyAI = async function() {
             try {
-                const docSnap = await getDoc(doc(db, "pengaturan", "api_key_ai"));
-                if (docSnap.exists() && document.getElementById('inputApiKeyAI')) {
-                    document.getElementById('inputApiKeyAI').value = docSnap.data().key || "";
-                }
-            } catch(e) {
-                console.log("Gagal memuat API Key:", e);
+                const config = await window.ambilKonfigurasiAPIAI(true);
+                const fields = [
+                    ['inputApiKeyAI', config.key],
+                    ['inputApiKeyGeminiCadangan', config.gemini_backup_key],
+                    ['inputApiKeyGroq', config.groq_key],
+                    ['inputApiKeyOpenRouter', config.openrouter_key]
+                ];
+                fields.forEach(([id, value]) => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = value || '';
+                });
+                window.perbaruiStatusKunciAI(config);
+            } catch (error) {
+                console.error('Gagal memuat konfigurasi API:', error);
+                window.aiNotifyProviderStatus?.('Pengaturan API tidak dapat dibaca dari Firebase: ' + String(error?.message || error));
             }
-            window.muatStatusOpenAI?.();
         };
 
         // --- FUNGSI PERHITUNGAN NILAI DARI DATA UTAMA ---
@@ -7399,7 +7749,7 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
 
                     await window.simpanHasilKoreksiAI(indexSiswa, idx, hasil);
                     if (posisi < perluKoreksi.length - 1) {
-                        await new Promise(resolve => setTimeout(resolve, 800));
+                        await new Promise(resolve => setTimeout(resolve, 4000));
                     }
                 }
 
@@ -7523,7 +7873,7 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
                 }
 
                 if (posisi < daftarEsai.length - 1) {
-                    await new Promise(resolve => setTimeout(resolve, 800));
+                    await new Promise(resolve => setTimeout(resolve, 4000));
                 }
             }
 
