@@ -7814,6 +7814,7 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
             const progressSebelumnya = window.aiCurrentProgressEl;
             if (typeof onProgress === 'function') window.aiCurrentProgressEl = onProgress;
 
+            try {
             for (let posisi = 0; posisi < daftarEsai.length; posisi++) {
                 const { item, idx } = daftarEsai[posisi];
                 const jawaban = String(item.jawaban || '').trim();
@@ -7870,7 +7871,8 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
                     komentar_ai: hasil.komentar,
                     pembahasan_ai: hasil.komentar,
                     dikoreksi_ai_pada: new Date().toISOString(),
-                    model_ai: window.lastGeminiModel || 'unknown'
+                    model_ai: window.lastAIModel || window.lastGeminiModel || 'unknown',
+                    provider_ai: window.lastAIProvider || 'AI'
                 };
 
                 await updateDoc(doc(db, 'jawaban_ujian', docJawabanId), {
@@ -7887,8 +7889,9 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
                     await new Promise(resolve => setTimeout(resolve, 4000));
                 }
             }
-
-            window.aiCurrentProgressEl = progressSebelumnya || null;
+            } finally {
+                window.aiCurrentProgressEl = progressSebelumnya || null;
+            }
 
             const dataTerbaru = { ...dataUjian, detail_jawaban: detailKerja };
             const ringkasan = window.getRingkasanNilaiUjian(dataTerbaru);
@@ -8171,7 +8174,8 @@ window.parseHasilKoreksiAI = function(aiText) {
                     komentar_ai: hasil.komentar,
                     pembahasan_ai: hasil.komentar,
                     dikoreksi_ai_pada: new Date().toISOString(),
-                    model_ai: window.lastGeminiModel || 'unknown'
+                    model_ai: window.lastAIModel || window.lastGeminiModel || 'unknown',
+                    provider_ai: window.lastAIProvider || 'AI'
                 };
             });
 
@@ -8281,7 +8285,8 @@ WAJIB: komentar harus selesai sampai kalimat terakhir dan diakhiri tanda baca ya
                         pembahasan_ai: komentarBaru,
                         komentar_ai_diperbaiki: true,
                         komentar_ai_diperbaiki_pada: sekarang,
-                        model_ai: window.lastGeminiModel || itemTerbaru.model_ai || 'unknown'
+                        model_ai: window.lastAIModel || window.lastGeminiModel || itemTerbaru.model_ai || 'unknown',
+                        provider_ai: window.lastAIProvider || itemTerbaru.provider_ai || 'AI'
                     };
                 });
 
