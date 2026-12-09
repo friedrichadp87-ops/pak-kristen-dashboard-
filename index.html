@@ -1346,16 +1346,37 @@
                 </div>
                 
                 <div class="col-md-5">
-                    <div class="card p-4 mb-4 border-warning shadow-sm h-100 bg-light">
-                        <h5 class="fw-bold mb-3 text-warning text-dark">🤖 Integrasi Asisten AI (Google Gemini)</h5>
-                        <p class="small text-muted mb-3">Sistem ini dapat membaca jawaban esai siswa serta membuat deskripsi rapor otomatis menggunakan Gemini 2.5 Flash. Untuk keamanan, gunakan API Key yang dibatasi khusus untuk Gemini API.</p>
+                    <div class="card p-4 mb-3 border-warning shadow-sm bg-light">
+                        <h5 class="fw-bold mb-3 text-warning text-dark">🤖 AI Utama: Google Gemini</h5>
+                        <p class="small text-muted mb-3">Gemini tetap menjadi AI utama untuk koreksi dan fitur AI Dashboard PAK. OpenAI akan mengambil alih otomatis saat Gemini gagal pada alur koreksi esai teks.</p>
                         <div class="mb-3">
-                            <label class="form-label fw-bold small text-secondary">Masukkan API Key Google AI Studio Anda (Gemini):</label>
-                            <input type="password" id="inputApiKeyAI" class="form-control border-warning" placeholder="Tempel API Key Gemini Anda di sini...">
+                            <label class="form-label fw-bold small text-secondary">API Key Google AI Studio (Gemini):</label>
+                            <input type="password" id="inputApiKeyAI" class="form-control border-warning" autocomplete="off" placeholder="Tempel API Key Gemini Anda di sini...">
                         </div>
                         <div class="mt-auto">
-                            <a href="https://aistudio.google.com/app/apikey" target="_blank" class="btn btn-sm btn-outline-secondary mb-2 w-100">Buka Google AI Studio untuk Dapatkan Key</a>
-                            <button class="btn btn-warning fw-bold w-100 text-dark" onclick="window.simpanApiKeyAI()">💾 Simpan Kunci API ke Database</button>
+                            <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary mb-2 w-100">Buka Google AI Studio untuk Mendapatkan Key</a>
+                            <button class="btn btn-warning fw-bold w-100 text-dark" onclick="window.simpanApiKeyAI()">💾 Simpan API Key Gemini</button>
+                        </div>
+                    </div>
+
+                    <div class="card p-4 mb-4 border-success shadow-sm bg-white">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-2 flex-wrap">
+                            <h5 class="fw-bold mb-0 text-success">🔁 AI Cadangan: OpenAI</h5>
+                            <span class="badge bg-success-subtle text-success border border-success-subtle">Fallback Otomatis</span>
+                        </div>
+                        <p class="small text-muted mb-3">Saat Gemini mengalami timeout, kuota habis, atau gangguan layanan, sistem koreksi esai akan beralih ke OpenAI tanpa perlu menekan tombol ulang.</p>
+                        <div class="mb-3">
+                            <label class="form-label fw-bold small text-secondary" for="inputOpenAIAPIKey">Tempel API Key OpenAI:</label>
+                            <input type="password" id="inputOpenAIAPIKey" class="form-control border-success" autocomplete="new-password" spellcheck="false" placeholder="sk-proj-... atau sk-...">
+                            <small class="form-text text-muted">Kunci hanya dikirim ke fungsi server Netlify dan disimpan sebagai secret. Kunci tidak ditampilkan kembali dan tidak disimpan di Firestore.</small>
+                        </div>
+                        <div id="statusOpenAIAPIKey" class="small rounded p-2 mb-3 bg-light text-secondary" role="status" aria-live="polite">Memeriksa status API Key OpenAI...</div>
+                        <div class="d-grid gap-2">
+                            <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary">Buka OpenAI Platform untuk Membuat API Key</a>
+                            <button id="btnSimpanOpenAIAPIKey" class="btn btn-success fw-bold" onclick="window.simpanApiKeyOpenAI()">🔐 Simpan API Key OpenAI dengan Aman</button>
+                        </div>
+                        <div class="alert alert-warning small mt-3 mb-0">
+                            <strong>Pengaturan awal satu kali:</strong> Netlify harus memiliki environment variable <code>NETLIFY_API_TOKEN</code>. Token ini dipakai server untuk menyimpan API Key OpenAI ke Environment Variables Netlify. Setelah kunci disimpan, sistem akan memicu deploy branch <code>main</code>.
                         </div>
                     </div>
                 </div>
