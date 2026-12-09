@@ -6303,6 +6303,8 @@ Kembalikan HANYA JSON valid dengan format:
                     }
                 }
 
+                if (gambar.length > 20) throw new Error('Total halaman/foto hasil render scan maksimal 20 per proses. Pecah PDF menjadi beberapa bagian agar permintaan Vision tidak terlalu besar.');
+
                 const prompt = `Anda adalah asisten guru Pendidikan Agama Kristen di Indonesia yang bertugas mengekstrak SOAL dari foto atau PDF.
 
 KONTEKS DATABASE:
@@ -7672,7 +7674,7 @@ Jangan menambahkan teks di luar JSON.`;
             } catch (e) {
                 console.error('Gagal memuat API Key:', e);
             }
-            // Gemini boleh kosong; pemanggil AI akan mengaktifkan OpenAI sebagai cadangan.
+            // Provider multi-AI dipilih otomatis sesuai kunci dan kuota yang tersedia.
 
 
             const daftarEsai = dataSiswa.detail_jawaban
@@ -7784,7 +7786,7 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
                 console.error('Gagal memuat API Key Gemini:', e);
             }
 
-            // Jika Gemini tidak memiliki key, OpenAI cadangan tetap dapat melakukan koreksi.
+            // Koreksi otomatis memakai provider teks yang tersedia pada konfigurasi multi-AI.
 
 
             const daftarEsai = dataUjian.detail_jawaban
