@@ -2274,28 +2274,17 @@ Jawab HANYA JSON valid dengan tiga properti string persis seperti berikut: {"nam
             if (!isDocx && !isPdf && !isImage) return alert('Format kunci tidak didukung. Gunakan DOCX, PDF, atau gambar.');
             if (isDocx && !window.mammoth) return alert('Library pembaca Word belum dimuat. Periksa koneksi internet, muat ulang halaman, lalu coba kembali.');
 
-            setStatus(isDocx
-                ? '⏳ Sedang mengekstrak tabel dan teks Word, lalu mengklasifikasikan kunci Kelas 1-6...'
-                : '⏳ AI sedang membaca seluruh dokumen dan mengklasifikasikan Kunci KKG berdasarkan Kelas 1-6...');
+            setStatus((isDocx || isPdf) ? '⏳ Mengekstrak teks dokumen secara lokal terlebih dahulu...' : '⏳ Menyiapkan foto untuk AI Vision...');
             try {
-                const keySnap = await getDoc(doc(db, 'pengaturan', 'api_key_ai'));
-                const apiKey = keySnap.exists() ? String(keySnap.data().key || '').trim() : '';
-                if (!apiKey) throw new Error('API Key Gemini belum disimpan.');
-
-                let dataUrl = '';
-                let docxText = '';
-                let docxWarnings = [];
-                if (isDocx) {
-                    const hasilDocx = await window._ekstrakTeksDocxKunci(file);
-                    docxText = hasilDocx.text;
-                    docxWarnings = hasilDocx.messages.filter(item => item && item.message).map(item => String(item.message));
+                const prepared = await window._siapkanDokumenAI(file, {maxRasterPages:12,minimumDigitalText:60});
+                const docxText = prepared.kind === 'text' ? prepared.text : '';
+                const docxWarnings = Array.isArray(prepared.warnings)
+                    ? prepared.warnings.filter(item => item && item.message).map(item => String(item.message))
+                    : [];
+                if (prepared.kind === 'text') {
+                    setStatus('✅ Teks ' + (prepared.source || (isPdf ? 'PDF' : 'DOCX')) + ' berhasil diekstrak lokal. Mengirim hanya teks ke AI Teks...');
                 } else {
-                    dataUrl = await new Promise((resolve, reject) => {
-                        const r = new FileReader();
-                        r.onload = () => resolve(String(r.result));
-                        r.onerror = () => reject(new Error('Gagal membaca file kunci jawaban.'));
-                        r.readAsDataURL(file);
-                    });
+                    setStatus('✅ PDF scan dirender lokal menjadi ' + prepared.images.length + ' gambar. Menyiapkan AI Vision...');
                 }
 
                 const semesterLabel = semesterPilihan || 'BELUM DIPILIH - DETEKSI OTOMATIS DARI DOKUMEN';
@@ -2365,19 +2354,19 @@ FORMAT JSON WAJIB:
 
 Hanya masukkan kelas yang benar-benar ditemukan. Untuk kelas yang ditemukan namun kosong, tetap keluarkan objek kelas dengan "kosong": true dan "bagian": []. Jangan menambahkan nomor atau kelas yang tidak terbaca.`;
 
-                const promptFinal = isDocx
-                    ? prompt + '\n\nTEKS DOKUMEN WORD HASIL EKSTRAKSI MAMMOTH (PERTAHANKAN PEMISAH || ANTAR-KOLOM TABEL):\n' + docxText
+                const promptFinal = prepared.kind === 'text'
+                    ? prompt + '\n\nTEKS DOKUMEN HASIL EKSTRAKSI LOKAL (PERTAHANKAN PEMISAH KOLOM TABEL):\n' + prepared.text
                     : prompt;
-                const arrGambar = isDocx ? [] : [{
-                    dataUrl,
-                    mimeType: isPdf ? 'application/pdf' : (mime || 'image/jpeg'),
-                    namaFile: file.name || 'kunci-jawaban'
-                }];
-
-                const hasilAI = String(isDocx
-                    ? await window.panggilAIGemini(promptFinal, apiKey, {maxOutputTokens:16000, temperature:0.05, responseMimeType:'application/json'})
-                    : await window.panggilAIGeminiDenganGambar(promptFinal, apiKey, arrGambar, {maxOutputTokens:16000, temperature:0.05})
-                || '').trim();
+                let hasilAI = '';
+                window.aiCurrentProgressEl = status;
+                try {
+                    hasilAI = String(prepared.kind === 'text'
+                        ? await window.callTextAI(promptFinal, {maxOutputTokens:16000,temperature:0.05,responseMimeType:'application/json'})
+                        : await window.callVisionAI(promptFinal, prepared.images, {maxOutputTokens:16000,temperature:0.05,responseMimeType:'application/json'})
+                    || '').trim();
+                } finally {
+                    window.aiCurrentProgressEl = null;
+                }
 
                 const cleaned = hasilAI
                     .replace(/^```(?:json)?\s*/i, '')
@@ -6290,32 +6279,28 @@ Kembalikan HANYA JSON valid dengan format:
             const status = document.getElementById('statusImportSoalAI');
             let rawAI = '';
 
-            if(!files.length) return alert('Pilih foto atau PDF soal terlebih dahulu.');
+            if(!files.length) return alert('Pilih foto, PDF, atau DOCX soal terlebih dahulu.');
             if(files.length > 10) return alert('Maksimal 10 file/halaman sekaligus.');
             if(files.some(f => (f.size || 0) > 12 * 1024 * 1024)) return alert('Ada file lebih besar dari 12 MB. Silakan kompres atau kecilkan file terlebih dahulu.');
 
-            let apiKey = '';
-            try {
-                const keySnap = await getDoc(doc(db,'pengaturan','api_key_ai'));
-                apiKey = keySnap.exists() ? String(keySnap.data().key || '').trim() : '';
-            } catch(e) {}
-            if(!apiKey) return alert('API Key Gemini belum diatur di menu Pengaturan Sistem.');
-
+            // Kunci dan provider akan dibaca otomatis oleh callTextAI/callVisionAI.
+            
             btn.disabled = true;
             btn.innerHTML = '⏳ AI sedang membaca soal...';
             status.innerHTML = 'Mempersiapkan file dan membaca struktur soal...';
 
             try {
                 const gambar = [];
+                const teksDokumen = [];
                 for(let i=0;i<files.length;i++) {
                     const file = files[i];
-                    const dataUrl = await new Promise((resolve,reject)=>{
-                        const reader = new FileReader();
-                        reader.onload = () => resolve(reader.result);
-                        reader.onerror = () => reject(new Error(`Gagal membaca file ke-${i+1}.`));
-                        reader.readAsDataURL(file);
-                    });
-                    gambar.push({dataUrl, mimeType: file.type || 'image/jpeg'});
+                    status.textContent = 'Membaca file ' + (i + 1) + ' dari ' + files.length + ' secara lokal...';
+                    const prepared = await window._siapkanDokumenAI(file, {maxRasterPages:12,minimumDigitalText:60});
+                    if (prepared.kind === 'text') {
+                        teksDokumen.push('--- FILE ' + (file.name || ('Dokumen ' + (i + 1))) + ' ---\n' + prepared.text);
+                    } else if (Array.isArray(prepared.images)) {
+                        gambar.push(...prepared.images);
+                    }
                 }
 
                 const prompt = `Anda adalah asisten guru Pendidikan Agama Kristen di Indonesia yang bertugas mengekstrak SOAL dari foto atau PDF.
@@ -6496,16 +6481,30 @@ Jangan menambahkan teks di luar JSON.`;
     }
 };
 
-                status.innerHTML = '🤖 AI menganalisis ' + files.length + ' file/halaman...';
-                rawAI = String(await window.panggilAIGeminiDenganGambar(
-                    prompt, apiKey, gambar,
-                    {
-                        temperature: 0.05,
-                        maxOutputTokens: 16384,
-                        responseMimeType: 'application/json',
-                        responseSchema: responseSchemaSoal
-                    }
-                ) || '');
+                const promptFinal = teksDokumen.length
+                    ? prompt + '\n\nTEKS DOKUMEN HASIL EKSTRAKSI LOKAL:\n' + teksDokumen.join('\n\n')
+                    : prompt;
+                status.textContent = gambar.length
+                    ? '🤖 AI Vision menganalisis ' + gambar.length + ' foto/halaman; teks dokumen digital diproses lokal...'
+                    : '🤖 AI Teks merapikan hasil ekstraksi ' + files.length + ' dokumen...';
+                window.aiCurrentProgressEl = status;
+                try {
+                    rawAI = String(gambar.length
+                        ? await window.callVisionAI(promptFinal, gambar, {
+                            temperature:0.05,
+                            maxOutputTokens:16384,
+                            responseMimeType:'application/json',
+                            responseSchema:responseSchemaSoal
+                        })
+                        : await window.callTextAI(promptFinal, {
+                            temperature:0.05,
+                            maxOutputTokens:16384,
+                            responseMimeType:'application/json',
+                            responseSchema:responseSchemaSoal
+                        }) || '');
+                } finally {
+                    window.aiCurrentProgressEl = null;
+                }
                 const parsed = parseJSONSoalAI(rawAI);
                 const listSoal = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.soal) ? parsed.soal : []);
                 if(!listSoal.length) throw new Error('Tidak ada soal yang berhasil ditemukan pada file.');
