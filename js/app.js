@@ -1872,9 +1872,7 @@ Aturan:
             window.renderDaftarFotoTPUniversal(index);
             if (status) status.textContent = `Menyiapkan ${selectedPhotos.length} foto halaman sesuai urutan...`;
             try {
-                const snap = await getDoc(doc(db,'pengaturan','api_key_ai'));
-                const apiKey = snap.exists() ? String(snap.data().key || '').trim() : '';
-                if (!apiKey) throw new Error('Simpan API Key Gemini di Pengaturan Sistem terlebih dahulu.');
+                // callVisionAI memilih provider yang memiliki kunci aktif (Gemini/OpenRouter).
                 const gambar = [];
                 for (let i=0; i<selectedPhotos.length; i++) {
                     if (status) status.textContent = `Mengoptimalkan foto halaman ${i+1} dari ${selectedPhotos.length}...`;
@@ -2184,7 +2182,7 @@ Jawab HANYA JSON valid dengan tiga properti string persis seperti berikut: {"nam
                 totalKarakter += text.replace(/\s/g,'').length;
             }
             const combinedText = halamanTeks.filter(Boolean).join('\n\n').trim();
-            const minimumDigitalText = Number(options.minimumDigitalText || 60);
+            const minimumDigitalText = Number(options.minimumDigitalText || 20);
 
             // PDF digital: teks dibaca dari layer teks PDF, tidak dikirim sebagai gambar ke Vision.
             if (combinedText.length >= minimumDigitalText && totalKarakter >= minimumDigitalText) {
@@ -3260,9 +3258,7 @@ Kembalikan HANYA JSON valid dengan format:
             if (Array.isArray(dataSiswa.detail_jawaban) && dataSiswa.detail_jawaban.length && !options.force) {
                 return {detail: dataSiswa.detail_jawaban, sudahAda: true};
             }
-            const keySnap = await getDoc(doc(db,'pengaturan','api_key_ai'));
-            const apiKey = keySnap.exists() ? String(keySnap.data().key || '').trim() : '';
-            if (!apiKey) throw new Error('API Key Gemini belum tersedia untuk pembacaan awal jawaban.');
+            // callVisionAI memilih provider yang memiliki kunci aktif secara otomatis.
 
             const kelas = String(dataSiswa.kelas || '').replace(/\D/g,'');
             const jenisMatch = String(dataSiswa.jenis_ujian || '').toLowerCase().match(/\b(pts|pas)\b/);
@@ -3310,9 +3306,7 @@ Kembalikan HANYA JSON valid dengan format:
             }
             if (!punyaArsipScan && !String(dataSiswa.transkrip_jawaban_ai || '').trim()) throw new Error('Arsip scan jawaban siswa tidak tersedia.');
 
-            const keySnap = await getDoc(doc(db,'pengaturan','api_key_ai'));
-            const apiKey = keySnap.exists() ? String(keySnap.data().key || '').trim() : '';
-            if (!apiKey) throw new Error('API Key Gemini belum disimpan.');
+            // Koreksi arsip foto memakai router Vision multi-provider.
 
             const kelas = String(dataSiswa.kelas || '').replace(/\D/g,'');
             const jenisMatch = String(dataSiswa.jenis_ujian || '').toLowerCase().match(/\b(pts|pas)\b/);
@@ -3960,13 +3954,21 @@ Kembalikan HANYA JSON valid dengan format:
             const text = String(message || '');
             window.lastAIStatus = text;
             const target = window.aiCurrentProgressEl;
-            if (target) target.textContent = text;
+            if (typeof target === 'function') {
+                try { target(text); } catch (error) { console.warn('Status AI tidak dapat diteruskan:', error); }
+            } else if (target && target.nodeType === 1) {
+                let statusEl = target.querySelector('[data-ai-provider-status="true"]');
+                if (!statusEl) {
+                    statusEl = document.createElement('div');
+                    statusEl.dataset.aiProviderStatus = 'true';
+                    statusEl.className = 'small text-primary fw-semibold mt-1';
+                    target.appendChild(statusEl);
+                }
+                statusEl.textContent = text;
+            }
             ['statusImportSoalAI','statusBacaKunci'].forEach(id => {
                 const el = document.getElementById(id);
-                if (el && el.offsetParent !== null) el.textContent = text;
-            });
-            document.querySelectorAll('[id^="progres_batch_ai_"]').forEach(el => {
-                if (el.offsetParent !== null && el !== target) el.textContent = text;
+                if (el && el.offsetParent !== null && el !== target) el.textContent = text;
             });
         };
 
@@ -7697,6 +7699,7 @@ Jangan menambahkan teks di luar JSON.`;
             batchBtn.disabled = true;
             batchBtn.innerHTML = '⏳ AI sedang mengoreksi semua esai...';
 
+            window.aiCurrentProgressEl = progres;
             try {
                 for (let posisi = 0; posisi < perluKoreksi.length; posisi++) {
                     const { item, idx } = perluKoreksi[posisi];
@@ -7765,6 +7768,7 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
                 progres.innerHTML = `<span class="text-danger">Gagal pada proses koreksi: ${error?.message || 'Kesalahan tidak diketahui.'}</span>`;
                 alert(`Koreksi otomatis berhenti. Hasil yang sudah selesai tetap tersimpan.\n\n${error?.message || 'Kesalahan tidak diketahui.'}`);
             } finally {
+                window.aiCurrentProgressEl = null;
                 const ringkasanAkhir = window.getRingkasanNilaiUjian(dataSiswa);
                 batchBtn.disabled = false;
                 batchBtn.innerHTML = ringkasanAkhir.nilaiKeseluruhan !== null
@@ -7803,6 +7807,9 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
             });
 
             if (typeof onProgress === 'function') onProgress(`AI sedang mengoreksi ${totalEsai} soal esai...`);
+
+            const progressSebelumnya = window.aiCurrentProgressEl;
+            if (typeof onProgress === 'function') window.aiCurrentProgressEl = onProgress;
 
             for (let posisi = 0; posisi < daftarEsai.length; posisi++) {
                 const { item, idx } = daftarEsai[posisi];
@@ -7877,6 +7884,8 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
                     await new Promise(resolve => setTimeout(resolve, 4000));
                 }
             }
+
+            window.aiCurrentProgressEl = progressSebelumnya || null;
 
             const dataTerbaru = { ...dataUjian, detail_jawaban: detailKerja };
             const ringkasan = window.getRingkasanNilaiUjian(dataTerbaru);
