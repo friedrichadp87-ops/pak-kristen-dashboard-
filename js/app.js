@@ -6087,20 +6087,35 @@ Kembalikan HANYA JSON valid dengan format:
 
         window.muatMediaRaporDariRTDB = async function() {
             try {
-                const refs = await Promise.all([
-                    rtdbGet(rtdbRef(rtdb, window.rtdbRaporMediaPaths.logoSd)),
-                    rtdbGet(rtdbRef(rtdb, window.rtdbRaporMediaPaths.logoSmpSma)),
-                    rtdbGet(rtdbRef(rtdb, window.rtdbRaporMediaPaths.ttd)),
-                    rtdbGet(rtdbRef(rtdb, window.rtdbRaporMediaPaths.config)),
-                    // fallback logo lama agar upload sebelumnya tidak hilang
-                    rtdbGet(rtdbRef(rtdb, window.rtdbRaporMediaPaths.logoLegacy))
-                ]);
+                const daftarMedia = [
+                    ['logo SD', window.rtdbRaporMediaPaths.logoSd],
+                    ['logo SMP/SMA', window.rtdbRaporMediaPaths.logoSmpSma],
+                    ['tanda tangan', window.rtdbRaporMediaPaths.ttd],
+                    ['konfigurasi media', window.rtdbRaporMediaPaths.config],
+                    ['logo lama', window.rtdbRaporMediaPaths.logoLegacy]
+                ];
+                const gagalBaca = [];
+                const refs = await Promise.all(daftarMedia.map(async ([label, path]) => {
+                    try {
+                        return await rtdbGet(rtdbRef(rtdb, path));
+                    } catch (error) {
+                        gagalBaca.push(label);
+                        console.warn('RTDB: pembacaan ' + label + ' dilewati; media cadangan akan digunakan.', error);
+                        return null;
+                    }
+                }));
 
-                const logoSdOld = refs[4].exists() ? String(refs[4].val()?.dataUrl || '') : '';
-                const logoSd = refs[0].exists() ? String(refs[0].val()?.dataUrl || '') : (logoSdOld || window.defaultRaporMedia.logoSd);
-                const logoSmpSma = refs[1].exists() ? String(refs[1].val()?.dataUrl || '') : window.defaultRaporMedia.logoSmpSma;
-                let ttd = refs[2].exists() ? String(refs[2].val()?.dataUrl || '') : '';
-                const cfg = refs[3].exists() ? (refs[3].val() || {}) : {};
+                const logoSdOld = refs[4]?.exists() ? String(refs[4].val()?.dataUrl || '') : '';
+                const logoSd = refs[0]?.exists()
+                    ? String(refs[0].val()?.dataUrl || '')
+                    : (logoSdOld || window.mediaRaporCache.logoSd || window.defaultRaporMedia.logoSd);
+                const logoSmpSma = refs[1]?.exists()
+                    ? String(refs[1].val()?.dataUrl || '')
+                    : (window.mediaRaporCache.logoSmpSma || window.defaultRaporMedia.logoSmpSma);
+                let ttd = refs[2]?.exists()
+                    ? String(refs[2].val()?.dataUrl || '')
+                    : (window.mediaRaporCache.ttd || '');
+                const cfg = refs[3]?.exists() ? (refs[3].val() || {}) : {};
 
                 // Migrasi otomatis: bila tanda tangan lama memiliki kanvas transparan yang terlalu luas,
                 // crop lalu simpan kembali ke RTDB. Pengguna tidak perlu upload ulang.
@@ -6131,8 +6146,8 @@ Kembalikan HANYA JSON valid dengan format:
                 window.mediaRaporCache.logoSd = logoSd;
                 window.mediaRaporCache.logoSmpSma = logoSmpSma;
                 window.mediaRaporCache.ttd = ttd;
-                window.mediaRaporCache.ttdLebarMm = Math.max(20, Math.min(90, Number(cfg.signature_width_mm || 50)));
-                window.mediaRaporCache.ttdTinggiMm = Math.max(10, Math.min(40, Number(cfg.signature_max_height_mm || 24)));
+                window.mediaRaporCache.ttdLebarMm = Math.max(20, Math.min(90, Number(cfg.signature_width_mm || window.mediaRaporCache.ttdLebarMm || 50)));
+                window.mediaRaporCache.ttdTinggiMm = Math.max(10, Math.min(40, Number(cfg.signature_max_height_mm || window.mediaRaporCache.ttdTinggiMm || 24)));
 
                 window._setMediaRaporUI('logo_sd', logoSd);
                 window._setMediaRaporUI('logo_smp_sma', logoSmpSma);
@@ -6147,29 +6162,43 @@ Kembalikan HANYA JSON valid dengan format:
                 // Bila belum ada data baru di RTDB, logo bawaan dari file tetap bisa dipakai.
                 const sdStatus = document.getElementById('statusLogoSD');
                 const msStatus = document.getElementById('statusLogoMGMPSMA');
+                const sdDariFirebase = !!refs[0]?.exists() || !!logoSdOld;
+                const msDariFirebase = !!refs[1]?.exists();
                 if (sdStatus) {
-                    sdStatus.textContent = refs[0].exists() || logoSdOld
+                    sdStatus.textContent = sdDariFirebase
                         ? '✅ Logo KKG SD tersedia dari Firebase.'
-                        : 'ℹ️ Logo KKG SD menggunakan logo bawaan sistem. Upload untuk menyimpannya sebagai pengaturan Firebase.';
-                    sdStatus.className = 'small mt-2 rapor-media-badge ' + ((refs[0].exists() || logoSdOld) ? 'text-success' : 'text-muted');
+                        : (gagalBaca.includes('logo SD') && gagalBaca.includes('logo lama')
+                            ? '⚠️ RTDB tidak dapat dihubungi. Logo bawaan sistem digunakan sementara.'
+                            : 'ℹ️ Logo KKG SD menggunakan logo bawaan sistem. Upload untuk menyimpannya sebagai pengaturan Firebase.');
+                    sdStatus.className = 'small mt-2 rapor-media-badge ' + (sdDariFirebase ? 'text-success' : (gagalBaca.includes('logo SD') && gagalBaca.includes('logo lama') ? 'text-warning' : 'text-muted'));
                 }
                 if (msStatus) {
-                    msStatus.textContent = refs[1].exists()
+                    msStatus.textContent = msDariFirebase
                         ? '✅ Logo MGMP SMP/SMA tersedia dari Firebase.'
-                        : 'ℹ️ Logo MGMP bawaan sistem aktif. Upload untuk menyimpan perubahan di Firebase.';
-                    msStatus.className = 'small mt-2 rapor-media-badge ' + (refs[1].exists() ? 'text-success' : 'text-muted');
+                        : (gagalBaca.includes('logo SMP/SMA')
+                            ? '⚠️ RTDB tidak dapat dihubungi. Logo bawaan sistem digunakan sementara.'
+                            : 'ℹ️ Logo MGMP bawaan sistem aktif. Upload untuk menyimpan perubahan di Firebase.');
+                    msStatus.className = 'small mt-2 rapor-media-badge ' + (msDariFirebase ? 'text-success' : (gagalBaca.includes('logo SMP/SMA') ? 'text-warning' : 'text-muted'));
+                }
+                const ttdStatus = document.getElementById('statusTtdRapor');
+                if (ttdStatus && gagalBaca.includes('tanda tangan')) {
+                    ttdStatus.textContent = '⚠️ Koneksi RTDB gagal. Tanda tangan yang sudah tersedia di sesi ini tetap digunakan; unggahan baru memerlukan koneksi.';
+                    ttdStatus.className = 'small mt-2 rapor-media-badge text-warning';
                 }
             } catch (e) {
-                // Tetap pakai logo bawaan jika RTDB belum memiliki data.
+                // Media rapor bersifat tambahan: kegagalan RTDB tidak boleh menghentikan halaman lain.
                 window.mediaRaporCache.logoSd = window.mediaRaporCache.logoSd || window.defaultRaporMedia.logoSd;
                 window.mediaRaporCache.logoSmpSma = window.mediaRaporCache.logoSmpSma || window.defaultRaporMedia.logoSmpSma;
+                window.mediaRaporCache.ttd = window.mediaRaporCache.ttd || '';
                 window._setMediaRaporUI('logo_sd', window.mediaRaporCache.logoSd);
                 window._setMediaRaporUI('logo_smp_sma', window.mediaRaporCache.logoSmpSma);
+                window._setMediaRaporUI('ttd', window.mediaRaporCache.ttd);
                 const status = document.getElementById('statusTtdRapor');
                 if (status) {
-                    status.textContent = '⚠️ Media rapor tidak dapat dimuat dari Firebase: ' + e.message;
-                    status.className = 'small mt-2 rapor-media-badge text-danger';
+                    status.textContent = '⚠️ Koneksi media rapor ke Firebase sedang bermasalah. Logo bawaan dan media yang sudah tersimpan di sesi ini tetap digunakan.';
+                    status.className = 'small mt-2 rapor-media-badge text-warning';
                 }
+                console.warn('Media rapor memakai fallback lokal karena RTDB tidak tersedia:', e);
             }
         };
 
@@ -6275,7 +6304,7 @@ Kembalikan HANYA JSON valid dengan format:
 
         document.addEventListener('DOMContentLoaded', () => {
             try { window.updateBabImportSoalAI(); } catch(e) {}
-            try { window.muatSemesterRaporAI(); } catch(e) { console.warn('Gagal inisialisasi semester rapor:', e); }
+            // Semester rapor dimuat setelah onAuthStateChanged memastikan guru terautentikasi.
         });
 
         window.importSoalDariFotoAI = async function() {
@@ -7619,7 +7648,7 @@ Jangan menambahkan teks di luar JSON.`;
                     html += `
                     <div class="mt-3 pt-2 border-top">
                         <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="badge ${nilaiAI !== '' ? 'bg-success' : 'bg-secondary'}">${nilaiAI !== '' ? 'Sudah dinilai' : 'Belum dinilai'}</span>
+                            <span id="status_ai_${index}_${i}" class="badge ${nilaiAI !== '' ? 'bg-success' : 'bg-secondary'}">${nilaiAI !== '' ? 'Sudah dinilai' : 'Belum dinilai'}</span>
                             <div class="d-flex flex-wrap gap-1 justify-content-end">
                                 ${isPG ? '' : `<button id="btn_ai_${index}_${i}" class="btn btn-sm btn-outline-primary fw-bold" onclick="window.koreksiEsaiAI(${index}, ${i})">↻ Evaluasi Soal Ini</button>`}
                                 ${nilaiAI !== '' ? `<button id="btn_lengkapi_komentar_${index}_${i}" class="btn btn-sm btn-outline-success fw-bold" onclick="window.lengkapiKomentarAI(${index}, ${i})">🔄 Lengkapi Komentar</button>` : ''}
@@ -7886,6 +7915,7 @@ Komentar: [pembahasan evaluasi lengkap dalam Bahasa Indonesia, minimal 3 kalimat
                     status_koreksi: `AI sedang mengoreksi (${posisi + 1}/${totalEsai} esai)`,
                     terakhir_dihitung: new Date().toISOString()
                 });
+                window.perbaruiBadgeStatusKoreksiAI(indexSiswa, idx);
 
                 if (typeof onProgress === 'function') {
                     onProgress(`AI selesai menilai esai ${posisi + 1} dari ${totalEsai}.`);
@@ -8167,6 +8197,13 @@ window.parseHasilKoreksiAI = function(aiText) {
             return { nilai, komentar, raw: text };
         };
 
+        window.perbaruiBadgeStatusKoreksiAI = function(indexSiswa, indexSoal) {
+            const badge = document.getElementById(`status_ai_${indexSiswa}_${indexSoal}`);
+            if (!badge) return;
+            badge.className = 'badge bg-success';
+            badge.textContent = 'Sudah dinilai';
+        };
+
         window.simpanHasilKoreksiAI = async function(indexSiswa, indexSoal, hasil) {
             const dataSiswa = window.dataJawabanGlobal[indexSiswa];
             if (!dataSiswa || !dataSiswa.id) throw new Error('ID dokumen jawaban ujian tidak ditemukan.');
@@ -8187,6 +8224,7 @@ window.parseHasilKoreksiAI = function(aiText) {
 
             await updateDoc(doc(db, 'jawaban_ujian', dataSiswa.id), { detail_jawaban: detailBaru });
             dataSiswa.detail_jawaban = detailBaru;
+            window.perbaruiBadgeStatusKoreksiAI(indexSiswa, indexSoal);
         };
 
         // --- LENGKAPI KOMENTAR AI TANPA MENGUBAH NILAI ---
@@ -8336,6 +8374,11 @@ WAJIB: komentar harus selesai sampai kalimat terakhir dan diakhiri tanda baca ya
             const semesterSekarang = window.getSemesterBerjalan();
             const tahunAjaranSekarang = window.getTahunAjarBerjalan();
             if (!el) return semesterSekarang;
+            // Dokumen ini dilindungi Firestore Rules. Jangan membacanya sebelum sesi guru siap.
+            if (window.currentUserRole !== 'guru' || !auth.currentUser) {
+                el.value = semesterSekarang;
+                return el.value;
+            }
             try {
                 const snap = await getDoc(doc(db, 'pengaturan', 'semester_rapor_aktif'));
                 const saved = snap.exists() ? (snap.data() || {}) : {};
@@ -10202,6 +10245,11 @@ ${JSON.stringify(data)}`;
             if (user) {
                 window.currentUserRole = 'guru';
                 window.tampilkanTampilanBerdasarkanRole('guru');
+                try {
+                    await window.muatSemesterRaporAI();
+                } catch (error) {
+                    console.warn('Inisialisasi semester rapor setelah login dilewati:', error);
+                }
             } else {
                 const savedSiswa = localStorage.getItem('active_siswa_login');
                 if (savedSiswa) {
