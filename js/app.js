@@ -5103,13 +5103,20 @@ Kembalikan HANYA JSON valid dengan format:
             // Jika ada beberapa percobaan, hanya hasil terbaru yang dipakai.
             const terbaru = new Map();
             let hasilTidakValid = 0;
+            let hasilBelumDikoreksi = 0;
             snapUjian.forEach(ds => {
                 const d = { id: ds.id, ...ds.data() };
                 const idSiswa = String(d.id_siswa || '').trim();
                 const semester = String(d.semester || '').trim();
                 const jenisRaw = String(d.jenis_ujian || '').trim().toLowerCase();
                 const jenis = jenisRaw.startsWith('pts') ? 'pts' : (jenisRaw.startsWith('pas') ? 'pas' : '');
-                const nilai = Number(d.nilai_akhir_ujian);
+                const nilaiMentah = d.nilai_akhir_ujian;
+                const nilaiBelumTersedia = (nilaiMentah === null || nilaiMentah === undefined || nilaiMentah === '')
+                    && Number(d.jumlah_essai || 0) > 0
+                    && /menunggu|belum selesai/i.test(String(d.status_koreksi || ''));
+                const nilai = (nilaiMentah === null || nilaiMentah === undefined || nilaiMentah === '')
+                    ? NaN
+                    : Number(nilaiMentah);
 
                 const siswaAktif = siswaById.get(idSiswa);
                 if (siswaAktif?.kenaikan_kelas_terakhir) {
@@ -5119,7 +5126,17 @@ Kembalikan HANYA JSON valid dengan format:
                     if (tahunUjian !== siswaAktif.tahun_ajaran_aktif || kelasUjian !== kelasAktif) return;
                 }
 
-                if (!idSiswa || !siswaById.has(idSiswa) || !['Semester 1','Semester 2'].includes(semester) || !jenis || !Number.isFinite(nilai) || nilai < 0 || nilai > 100) {
+                if (!idSiswa || !siswaById.has(idSiswa) || !['Semester 1','Semester 2'].includes(semester) || !jenis) {
+                    hasilTidakValid++;
+                    return;
+                }
+                // Hasil dengan soal esai yang belum dikoreksi tetap merupakan arsip ujian valid.
+                // Jangan mengubahnya menjadi nilai 0 atau menghitungnya sebagai arsip rusak.
+                if (nilaiBelumTersedia) {
+                    hasilBelumDikoreksi++;
+                    return;
+                }
+                if (!Number.isFinite(nilai) || nilai < 0 || nilai > 100) {
                     hasilTidakValid++;
                     return;
                 }
@@ -5153,7 +5170,7 @@ Kembalikan HANYA JSON valid dengan format:
             }
 
             window._hasilUjianTerbaruBySiswa = terbaru;
-            return { siswa, terbaru, diperbarui, hasilTidakValid };
+            return { siswa, terbaru, diperbarui, hasilTidakValid, hasilBelumDikoreksi };
         };
 
         window.sinkronkanNilaiUjianKeSiswa = async function(arrSiswa) {
@@ -5168,8 +5185,8 @@ Kembalikan HANYA JSON valid dengan format:
                         s[field] = terbaruSiswa[field] ?? '';
                     });
                 });
-                if (hasil.diperbarui > 0 || hasil.hasilTidakValid > 0) {
-                    console.info(`Validasi nilai ujian: ${hasil.diperbarui} field diperbarui, ${hasil.hasilTidakValid} arsip diabaikan karena tidak valid.`);
+                if (hasil.diperbarui > 0 || hasil.hasilTidakValid > 0 || hasil.hasilBelumDikoreksi > 0) {
+                    console.info(`Validasi nilai ujian: ${hasil.diperbarui} field diperbarui, ${hasil.hasilBelumDikoreksi || 0} hasil masih menunggu koreksi esai, ${hasil.hasilTidakValid} arsip tidak valid.`);
                 }
             } catch (e) {
                 console.warn('Validasi nilai ujian gagal:', e);
@@ -9102,8 +9119,8 @@ ${JSON.stringify(data)}`;
                     nilai_akhir_ujian: jumlahSoalEssai === 0 ? nilaiPG : null,
                     jumlah_pg: jumlahSoalPG,
                     jumlah_essai: jumlahSoalEssai,
-                    status_koreksi: jumlahSoalEssai === 0 ? 'Selesai otomatis' : 'Menunggu koreksi AI otomatis',
-                    koreksi_ai_otomatis: jumlahSoalEssai > 0,
+                    status_koreksi: jumlahSoalEssai === 0 ? 'Selesai otomatis' : 'Menunggu koreksi Guru',
+                    koreksi_ai_otomatis: false,
                     detail_jawaban: detailJawaban,
                     waktu_kumpul: waktuKumpul,
                     pengaman_ujian_kunci: `${s.id}|${kelasUjian}|${simpanSebagai}|${semesterUjianFinal}|${tahunAjaranUjian}`
@@ -9114,58 +9131,24 @@ ${JSON.stringify(data)}`;
                     tx.set(hasilRef, hasilPayload);
                 });
 
-                try { btn.innerHTML = '📚 Menyusun pembahasan setiap soal...'; detailJawaban = await window.lengkapiPembahasanPilihanGanda(hasilRef, detailJawaban, kelasUjian); } catch(e) { console.warn('Pembahasan PG gagal:',e); }
-
-                const updateData = {};
-                updateData[fieldTargetDatabase] = nilaiAwalSiswa;
-                await updateDoc(doc(db, "siswa", s.id), updateData);
-                window.currentSiswaData[fieldTargetDatabase] = nilaiAwalSiswa;
-                localStorage.setItem('active_siswa_login', JSON.stringify(window.currentSiswaData));
-
+                // Dokumen jawaban sudah tersimpan melalui transaksi di atas.
+                // Akun siswa berbasis PIN tidak memiliki hak update pada jawaban_ujian
+                // maupun hak membaca API Key. Koreksi dan sinkronisasi nilai dikerjakan guru.
                 if (jumlahSoalEssai > 0) {
-                    btn.innerHTML = "🤖 AI sedang mengoreksi semua jawaban esai...";
-                    try {
-                        const dataUntukAI = {
-                            id: hasilRef.id,
-                            id_siswa: s.id,
-                            nama_siswa: s.nama_siswa,
-                            kode_unik: s.kode_unik || s.nama_siswa,
-                            kelas: s.kelas,
-                            semester: window.jadwalUjianGlobal.semester,
-                            jenis_ujian: simpanSebagai,
-                            nilai_pg: nilaiPG,
-                            detail_jawaban: detailJawaban,
-                            jumlah_pg: jumlahSoalPG,
-                            jumlah_essai: jumlahSoalEssai,
-                            waktu_kumpul: waktuKumpul
-                        };
+                    alert(`✅ Jawaban ujian berhasil disimpan ke server.
 
-                        const ringkasan = await window.koreksiOtomatisSetelahSubmit(
-                            hasilRef.id,
-                            dataUntukAI,
-                            (pesan) => { btn.innerHTML = `🤖 ${pesan}`; }
-                        );
+Nilai Pilihan Ganda sementara: ${nilaiPG}
+Jumlah soal esai: ${jumlahSoalEssai}
 
-                        window.currentSiswaData[fieldTargetDatabase] = String(ringkasan.nilaiKeseluruhan);
-                        localStorage.setItem('active_siswa_login', JSON.stringify(window.currentSiswaData));
-
-                        alert(`🎉 Ujian berhasil dikumpulkan dan langsung diperiksa AI!\n\nNilai Pilihan Ganda: ${ringkasan.nilaiPG}\nNilai Esai: ${ringkasan.nilaiEsai}\nNILAI KESELURUHAN: ${ringkasan.nilaiKeseluruhan}\n\nNilai tersebut sudah disimpan ke data siswa dan digunakan oleh Rekap & Cetak Rapor.`);
-                    } catch (aiError) {
-                        console.error('Koreksi AI otomatis setelah submit gagal:', aiError);
-                        try {
-                            await updateDoc(doc(db, 'jawaban_ujian', hasilRef.id), {
-                                status_koreksi: 'Menunggu koreksi Guru / AI',
-                                koreksi_ai_otomatis: false,
-                                error_koreksi_ai: aiError?.message || 'Kesalahan tidak diketahui',
-                                terakhir_dihitung: new Date().toISOString()
-                            });
-                        } catch (saveError) {
-                            console.error('Gagal menyimpan status error AI:', saveError);
-                        }
-                        alert(`✅ Jawaban ujian sudah tersimpan, tetapi koreksi AI otomatis belum selesai.\n\nAlasan: ${aiError?.message || 'Kesalahan tidak diketahui.'}\n\nGuru dapat membuka Hasil Ujian Masuk dan melanjutkan koreksi AI dari sana.`);
-                    }
+Jawaban esai menunggu koreksi guru. Guru dapat membuka menu Hasil Jawaban Siswa untuk melakukan koreksi dan menyimpan nilai akhir.`);
                 } else {
-                    alert(`🎉 Ujian berhasil dikumpulkan!\n\nTerdapat ${jumlahSoalPG} soal Pilihan Ganda.\nJawaban benar: ${jawabanBenarPG}\nNILAI KESELURUHAN: ${nilaiPG}`);
+                    alert(`🎉 Ujian berhasil dikumpulkan dan disimpan ke server!
+
+Jumlah soal Pilihan Ganda: ${jumlahSoalPG}
+Jawaban benar: ${jawabanBenarPG}
+NILAI KESELURUHAN: ${nilaiPG}
+
+Hasil ujian sudah masuk ke arsip Hasil Jawaban Siswa. Sinkronisasi nilai rapor dilakukan dari dashboard guru.`);
                 }
 
                 window.resetUjianUI();
