@@ -7364,7 +7364,14 @@ Jangan menambahkan teks di luar JSON.`;
         window.muatJawabanSiswa = async function(lakukanValidasi = true) {
             try {
                 // Validasi ulang setiap kali menu Hasil Ujian dibuka/refresh.
-                if (lakukanValidasi) await window.validasiNilaiUjianMasuk();
+                // Kegagalan sinkronisasi nilai tidak boleh menggagalkan pemuatan arsip jawaban.
+                if (lakukanValidasi) {
+                    try {
+                        await window.validasiNilaiUjianMasuk();
+                    } catch (validationError) {
+                        console.warn('Sinkronisasi nilai gagal; arsip jawaban tetap akan dimuat:', validationError);
+                    }
+                }
                 const snap = await getDocs(collection(db, 'jawaban_ujian'));
                 window.dataJawabanGlobal = [];
                 snap.forEach(docSnap => {
