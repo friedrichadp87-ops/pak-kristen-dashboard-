@@ -1,0 +1,146 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Akun guru harus terautentikasi melalui Firebase Authentication.
+    // Catatan: untuk produksi, isGuru() sebaiknya diperkuat dengan custom claims/role.
+    function isGuru() {
+      return request.auth != null;
+    }
+    function siswaAktif(siswaId) {
+      return siswaId is string
+        && exists(/databases/$(database)/documents/siswa/$(siswaId))
+        && get(/databases/$(database)/documents/siswa/$(siswaId)).data.get('status_sekolah', 'aktif') != 'lulus';
+    }
+    function nilaiValid(nilai) {
+      return nilai is map && nilai.angka is number
+        && nilai.angka >= 0 && nilai.angka <= 100 && nilai.huruf is string;
+    }
+    function catatanKKGValid() {
+      let d = request.resource.data;
+      return d.id_siswa is string && d.kelas == '6'
+        && d.tahun_ajaran is string && d.tahun_ajaran.matches('^[0-9]{4}-[0-9]{4}$')
+        && d.identitas is map
+        && d.identitas.nama is string && d.identitas.nama.size() > 0
+        && d.identitas.sekolah is string && d.identitas.sekolah.size() > 0
+        && d.nilai is map
+        && nilaiValid(d.nilai.tertulis_allah)
+        && nilaiValid(d.nilai.tertulis_keselamatan)
+        && nilaiValid(d.nilai.tertulis_ibadah)
+        && nilaiValid(d.nilai.tertulis_alkitab)
+        && nilaiValid(d.nilai.praktik_doa)
+        && nilaiValid(d.nilai.praktik_produk)
+        && nilaiValid(d.nilai.karakter_sikap)
+        && nilaiValid(d.nilai.karakter_kerajinan)
+        && nilaiValid(d.nilai.karakter_disiplin)
+        && d.rata_rata is number && d.rata_rata >= 0 && d.rata_rata <= 100
+        && d.rata_huruf is string;
+    }
+    function buktiQRISValid(b) {
+      return b is map && b.keys().hasAll(['dataUrl', 'mimeType'])
+        && b.keys().hasOnly(['dataUrl', 'mimeType'])
+        && b.mimeType == 'image/jpeg'
+        && b.dataUrl is string && b.dataUrl.size() > 30 && b.dataUrl.size() <= 120000
+        && b.dataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$');
+    }
+    function permohonanValid(p, siswaId) {
+      return p is map
+        && p.keys().hasAll(['id', 'tahun_ajaran', 'semester', 'nominal', 'metode', 'status', 'diajukan_pada', 'diajukan_oleh'])
+        && p.keys().hasOnly(['id', 'tahun_ajaran', 'semester', 'nominal', 'metode', 'status', 'diajukan_pada', 'diajukan_oleh', 'referensi_transaksi', 'bukti'])
+        && p.id is string && p.id.matches('^REQ-IUR-[A-Za-z0-9-]{20,60}$')
+        && p.tahun_ajaran is string && p.tahun_ajaran.matches('^[0-9]{4}-[0-9]{4}$')
+        && p.semester is list && p.semester in [[1], [2], [1, 2]]
+        && p.nominal is int && p.nominal > 0
+        && p.status == 'menunggu' && p.diajukan_oleh == siswaId
+        && p.diajukan_pada is string
+        && p.diajukan_pada.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$')
+        && ((p.metode == 'di_tempat'
+              && !p.keys().hasAny(['referensi_transaksi', 'bukti']))
+          || (p.metode == 'qris'
+              && p.keys().hasAll(['bukti'])
+              && (!p.keys().hasAny(['referensi_transaksi'])
+                || (p.referensi_transaksi is string
+                  && p.referensi_transaksi.size() >= 3 && p.referensi_transaksi.size() <= 120))
+              && buktiQRISValid(p.bukti)));
+    }
+    function tambahPermohonanSaja(siswaId) {
+      let lama = resource.data.get('iuran_permohonan_pembayaran', []);
+      let baru = request.resource.data.get('iuran_permohonan_pembayaran', []);
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['iuran_permohonan_pembayaran'])
+        && lama is list && baru is list && baru.size() == lama.size() + 1
+        && baru == lama.concat([baru[lama.size()]])
+        && permohonanValid(baru[lama.size()], siswaId);
+    }
+
+    match /pengaturan/{dokumen=**} {
+      allow read, write: if isGuru();
+    }
+    match /pengaturan/jadwal_ujian {
+      allow read: if true;
+    }
+    match /pengaturan/kalender_sekolah {
+      allow read: if true;
+    }
+    match /pengaturan/ijazah_teori {
+      allow read: if true;
+      allow write: if isGuru();
+    }
+
+    match /siswa/{siswaId} {
+      // Login PIN siswa tidak memiliki identitas Firebase Auth.
+      allow read: if true;
+      allow create, delete: if isGuru();
+      // Siswa hanya boleh menambahkan satu permohonan iuran yang valid.
+      // Nilai PTS/PAS hanya boleh diperbarui oleh akun guru.
+      allow update: if isGuru() || (siswaAktif(siswaId) && tambahPermohonanSaja(siswaId));
+
+      match /riwayat_tahun_ajaran/{tahunId} {
+        allow read, create: if isGuru();
+        allow update, delete: if false;
+      }
+    }
+
+    match /materi_bab/{kelasId} {
+      allow read: if true;
+      allow write: if isGuru();
+    }
+    match /bank_soal/{soalId} {
+      allow read: if true;
+      allow write: if isGuru();
+    }
+    match /jawaban_ujian/{jawabanId} {
+      allow read: if true;
+      // Akun siswa boleh membuat arsip ujian untuk dirinya; tidak boleh mengubahnya.
+      allow create: if isGuru() || siswaAktif(request.resource.data.id_siswa);
+      allow update, delete: if isGuru();
+    }
+    match /tugas_mingguan/{tugasId} {
+      allow read: true;
+      allow write: if isGuru();
+    }
+    match /catatan_ibadah/{catatanId} {
+      allow read: if true;
+      allow create: if isGuru() || (siswaAktif(request.resource.data.id_siswa)
+        && request.resource.data.status_validasi == 'menunggu_validasi'
+        && request.resource.data.status_kehadiran == 'belum_dicatat');
+      allow update: if isGuru() || (siswaAktif(resource.data.id_siswa)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'nama_pengkhotbah', 'nas_alkitab', 'ringkasan_khotbah',
+          'diisi_pada_terakhir', 'diperbarui_pada'
+        ]));
+      allow delete: if isGuru();
+    }
+    match /catatan_pak_kkg/{catatanId} {
+      allow read: if true;
+      allow create: if isGuru() && catatanKKGValid();
+      allow update: if isGuru() && catatanKKGValid()
+        && request.resource.data.id_siswa == resource.data.id_siswa
+        && request.resource.data.tahun_ajaran == resource.data.tahun_ajaran
+        && request.resource.data.kelas == resource.data.kelas;
+      allow delete: if false;
+    }
+
+    match /{dokumen=**} {
+      allow read, write: if false;
+    }
+  }
+}
