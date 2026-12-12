@@ -114,7 +114,7 @@ service cloud.firestore {
       allow update, delete: if isGuru();
     }
     match /tugas_mingguan/{tugasId} {
-      allow read: true;
+      allow read: if true;
       allow write: if isGuru();
     }
     match /catatan_ibadah/{catatanId} {
