@@ -5026,6 +5026,47 @@ Kembalikan HANYA JSON valid dengan format:
             return Number.isFinite(nilai) && nilai >= 0 && nilai <= 100 ? nilai : null;
         };
 
+        // Ambil status iuran sesuai tahun ajaran + semester rapor yang sedang dipilih.
+        // Perhitungan mengikuti catatan transaksi, cicilan, nominal khusus, dan tunggakan lama.
+        window.getRingkasanIuranUntukRapor = function(data, tahunAjaran, semester) {
+            const semesterAngka = Number(String(semester || '').replace(/\\D/g, ''));
+            if (![1,2].includes(semesterAngka) || typeof window.iuranHitung !== 'function') {
+                return {
+                    status: 'Belum diperiksa',
+                    detail: 'Data iuran belum dapat dibaca.',
+                    sisa: 0,
+                    teksCetak: 'Belum diperiksa'
+                };
+            }
+
+            const ringkasan = window.iuranHitung(data || {}, tahunAjaran);
+            const labelAsli = String(ringkasan.labelSemester(semesterAngka) || 'Belum didata');
+            const sisa = semesterAngka === 1
+                ? Number(ringkasan.sisaSemester1 || 0)
+                : Number(ringkasan.sisaSemester2 || 0);
+            const dibayar = semesterAngka === 1
+                ? Number(ringkasan.terbayarSemester1 || 0)
+                : Number(ringkasan.terbayarSemester2 || 0);
+            const rupiah = nilai => 'Rp' + Math.round(Number(nilai) || 0).toLocaleString('id-ID');
+
+            const status = ['Tunggakan', 'Belum dibayar', 'Sebagian dibayar'].includes(labelAsli)
+                ? 'Masih menunggak'
+                : labelAsli === 'Tidak ada iuran' ? 'Tidak ada tagihan' : labelAsli;
+            let detail = '';
+            if (sisa > 0 && dibayar > 0) {
+                detail = `Dibayar ${rupiah(dibayar)} · Sisa ${rupiah(sisa)}`;
+            } else if (sisa > 0) {
+                detail = `Sisa tagihan ${rupiah(sisa)}`;
+            } else if (status === 'Lunas') {
+                detail = 'Tidak ada sisa tagihan';
+            } else if (status === 'Belum didata') {
+                detail = 'Belum ada catatan iuran untuk periode ini';
+            }
+
+            const teksCetak = detail ? `${status} — ${detail}` : status;
+            return { status, detail, sisa, dibayar, teksCetak, labelAsli };
+        };
+
         window.hitungNilaiAkhirDariDataSiswa = function(data, semesterRaporAktif) {
             let kelasAngka = String(data?.kelas || "0").replace(/\D/g, "");
             
@@ -5332,7 +5373,7 @@ Kembalikan HANYA JSON valid dengan format:
                     htmlAbsenKelas = `<tr><td colspan="2" class="text-center py-3">Tidak ada data.</td></tr>`;
                     htmlAbsenGereja = `<tr><td colspan="2" class="text-center py-3">Tidak ada data.</td></tr>`;
                     htmlHarian = `<div class="alert alert-warning text-center">Tidak ada data siswa.</div>`;
-                    htmlRekap = `<tr><td colspan="10" class="text-center py-3">Tidak ada data.</td></tr>`;
+                    htmlRekap = `<tr><td colspan="11" class="text-center py-3">Tidak ada data.</td></tr>`;
                 }
 
                 filteredSiswa.forEach((data, index) => {
@@ -5477,6 +5518,12 @@ Kembalikan HANYA JSON valid dengan format:
                     const tahunAjaranRekap = window.getTahunAjarUntukSemester(semesterAktifRekap);
                     const nilaiKirimTersimpan = window.getNilaiDikirimSekolah(data, tahunAjaranRekap, semesterAktifRekap);
                     const nilaiKirimDisplay = nilaiKirimTersimpan !== null ? nilaiKirimTersimpan : ringkasanData.nilaiAkhir;
+                    const ringkasanIuranRapor = window.getRingkasanIuranUntukRapor(data, tahunAjaranRekap, semesterAktifRekap);
+                    const statusIuranClass = ringkasanIuranRapor.status === 'Lunas'
+                        ? 'bg-success'
+                        : ringkasanIuranRapor.status === 'Masih menunggak'
+                            ? 'bg-danger'
+                            : 'bg-secondary';
 
                     htmlRekap += `
                         <tr>
@@ -5517,6 +5564,10 @@ Kembalikan HANYA JSON valid dengan format:
                                         onclick="window.simpanNilaiDikirimSekolah('${idSiswa}')">💾 Simpan</button>
                                     <small id="status_nilai_kirim_${idSiswa}" class="small text-center ${nilaiKirimTersimpan !== null ? 'text-success' : 'text-muted'}">${nilaiKirimTersimpan !== null ? 'Nilai tersimpan' : 'Nilai kalkulasi'}</small>
                                 </div>
+                            </td>
+                            <td class="align-middle text-center">
+                                <span class="badge ${statusIuranClass}">${ringkasanIuranRapor.status}</span>
+                                ${ringkasanIuranRapor.detail ? `<small class="d-block text-muted mt-1">${ringkasanIuranRapor.detail}</small>` : ''}
                             </td>
                             <td>
                                 <button class="btn btn-sm btn-info text-white fw-bold mb-2 w-100" onclick="window.eksekusiKalkulasi('${idSiswa}', '${kelas.replace(/'/g, "\'")}')">✨ Kalkulasi & Buat Deskripsi</button>
@@ -10263,12 +10314,13 @@ Hasil ujian sudah masuk ke arsip Hasil Jawaban Siswa. Sinkronisasi nilai rapor d
                 }
             }
 
-            // Jika guru belum pernah menyimpan nilai kiriman, gunakan nilai kalkulasi sebagai nilai awal.
+            // Status iuran yang dicetak mengikuti tahun ajaran dan semester raport ini.
+            const ringkasanIuran = window.getRingkasanIuranUntukRapor(data, tahunAjaran, semester);
             const nilaiCetak = nilaiTersimpan !== null ? nilaiTersimpan : Number(nilaiKalkulasi);
-            window.prosesCetak('PAS', nama, kelas, nilaiCetak, deskripsi);
+            window.prosesCetak('PAS', nama, kelas, nilaiCetak, deskripsi, ringkasanIuran.teksCetak);
         };
 
-        window.prosesCetak = function(jenis, nama, kelas, nilai, deskripsi) {
+        window.prosesCetak = function(jenis, nama, kelas, nilai, deskripsi, statusIuran = '') {
             const tipe = String(jenis || '').toUpperCase();
             const isPTS = tipe === 'PTS';
             const isPAS = tipe === 'PAS';
@@ -10277,6 +10329,10 @@ Hasil ujian sudah masuk ke arsip Hasil Jawaban Siswa. Sinkronisasi nilai rapor d
             document.getElementById('cetak-kelas').innerText = kelas;
             document.getElementById('cetak-nilai').innerText = nilai;
             document.getElementById('cetak-deskripsi').innerText = deskripsi || '';
+            const barisStatusIuran = document.getElementById('baris-status-iuran');
+            const cetakStatusIuran = document.getElementById('cetak-status-iuran');
+            if (cetakStatusIuran) cetakStatusIuran.innerText = statusIuran || '';
+            if (barisStatusIuran) barisStatusIuran.style.display = !isPTS && statusIuran ? '' : 'none';
 
             // Pilih logo berdasarkan jenjang:
             // Kelas 1-6 = KKG SD; Kelas 7-12 = MGMP SMP/SMA.
