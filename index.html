@@ -979,7 +979,7 @@
             <h3 class="mb-3 fw-bold">Kalkulasi Rapor & Cetak</h3>
             
             <div class="alert alert-info py-2 mb-3 small" style="background-color: #d1ecf1; color: #0c5460; border-color: #bee5eb;">
-                <strong>Cara Kerja:</strong> Rekap mengambil nilai <strong>Harian, Absen Kelas, Absen Gereja, PTS, dan PAS</strong> otomatis dari data utama siswa/Firebase. Semua kolom nilai di sini <strong>tidak dapat diubah</strong>. Gunakan ✨ <strong>Kalkulasi & Buat Deskripsi</strong> untuk memperbarui nilai akhir dan deskripsi. <strong>Cetak PTS</strong> hanya mengambil nilai ujian PTS, sedangkan <strong>Cetak PAS</strong> menggunakan rata-rata seluruh 5 komponen rekap dan mencetak deskripsi. 
+                <strong>Cara Kerja:</strong> Rekap mengambil nilai <strong>Harian, Absen Kelas, Absen Gereja, PTS, dan PAS</strong> otomatis dari data utama siswa/Firebase. Komponen nilai dan <strong>Nilai Akhir Kalkulasi</strong> bersifat baca saja. Kolom <strong>Nilai yang Dikirim ke Sekolah</strong> dapat diubah dan disimpan secara terpisah. Gunakan ✨ <strong>Kalkulasi & Buat Deskripsi</strong> untuk memperbarui nilai kalkulasi dan deskripsi. <strong>Cetak PTS</strong> tetap mengambil nilai ujian PTS. <strong>Cetak Rapor PAS</strong> menggunakan nilai pada kolom <strong>Nilai yang Dikirim ke Sekolah</strong> (atau nilai kalkulasi sebagai nilai awal jika belum disesuaikan), beserta deskripsi. 
             </div>
 
             <div class="card p-3 mb-3 border-primary shadow-sm">
@@ -1011,7 +1011,8 @@
                             <th style="width: 110px;">Nilai Absen Gereja (0-100)</th>
                             <th style="width: 100px;">Nilai PTS (0-100)</th>
                             <th style="width: 100px;">Nilai PAS (0-100)</th>
-                            <th style="width: 70px;">Nilai Akhir</th>
+                            <th style="width: 90px;">Nilai Akhir<br><small>(Kalkulasi)</small></th>
+                            <th style="width: 155px; min-width: 155px;">Nilai yang Dikirim<br>ke Sekolah</th>
                             <th style="min-width: 250px;">Deskripsi Otomatis (Didukung AI)</th>
                             <th style="width: 90px;">Aksi</th>
                         </tr>
