@@ -5473,7 +5473,7 @@ Kembalikan HANYA JSON valid dengan format:
                     const nilaiHarianDisplay = ringkasanData.jumlahNilaiHarian > 0 ? ringkasanData.nilaiHarian.toFixed(2) : '—';
                     const ptsDisplay = ringkasanData.pts !== 0 ? ringkasanData.pts : '—';
                     const pasDisplay = ringkasanData.pas !== 0 ? ringkasanData.pas : '—';
-                    const nilaiAkhirDisplay = Number.isFinite(parseFloat(data.nilai_akhir_rapor)) ? Math.round(parseFloat(data.nilai_akhir_rapor)) : ringkasanData.nilaiAkhir;
+                    const nilaiAkhirDisplay = ringkasanData.nilaiAkhir;
                     const tahunAjaranRekap = window.getTahunAjarUntukSemester(semesterAktifRekap);
                     const nilaiKirimTersimpan = window.getNilaiDikirimSekolah(data, tahunAjaranRekap, semesterAktifRekap);
                     const nilaiKirimDisplay = nilaiKirimTersimpan !== null ? nilaiKirimTersimpan : ringkasanData.nilaiAkhir;
@@ -10304,7 +10304,7 @@ Hasil ujian sudah masuk ke arsip Hasil Jawaban Siswa. Sinkronisasi nilai rapor d
             }
 
             // PTS: hanya mencetak nilai hasil ujian tengah semester, tanpa deskripsi.
-            // PAS: mencetak nilai akhir hasil rata-rata seluruh komponen rekap + deskripsi.
+            // PAS: nilai akhir yang dicetak sudah dipilih oleh prosesCetakRaporSiswa (nilai kiriman atau hasil kalkulasi awal) + deskripsi.
             const barisDeskripsi = document.getElementById('baris-deskripsi');
             if (barisDeskripsi) {
                 barisDeskripsi.style.display = isPTS ? 'none' : '';
