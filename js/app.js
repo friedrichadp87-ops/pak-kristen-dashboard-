@@ -5029,7 +5029,7 @@ Kembalikan HANYA JSON valid dengan format:
         // Ambil status iuran sesuai tahun ajaran + semester rapor yang sedang dipilih.
         // Perhitungan mengikuti catatan transaksi, cicilan, nominal khusus, dan tunggakan lama.
         window.getRingkasanIuranUntukRapor = function(data, tahunAjaran, semester) {
-            const semesterAngka = Number(String(semester || '').replace(/\\D/g, ''));
+            const semesterAngka = Number(String(semester || '').replace(/\D/g, ''));
             if (![1,2].includes(semesterAngka) || typeof window.iuranHitung !== 'function') {
                 return {
                     status: 'Belum diperiksa',
