@@ -5010,6 +5010,22 @@ Kembalikan HANYA JSON valid dengan format:
             return { total, jumlah, maksimum: totalKegiatanMaksimal, perBab, rataRata: rataRataFinal };
         };
 
+        // Nilai yang dikirim ke sekolah disimpan terpisah per tahun ajaran + semester.
+        // Dengan demikian, nilai Semester 1 tidak tertimpa saat guru membuka Semester 2.
+        window.getKunciNilaiDikirimSekolah = function(tahunAjaran, semester) {
+            const tahunKey = String(tahunAjaran || '').replace(/[^0-9]/g, '_');
+            const semesterKey = String(semester || '').toLowerCase().replace(/[^a-z0-9]/g, '_');
+            return `${tahunKey}_${semesterKey}`;
+        };
+
+        window.getNilaiDikirimSekolah = function(data, tahunAjaran, semester) {
+            const key = window.getKunciNilaiDikirimSekolah(tahunAjaran, semester);
+            const nilaiTersimpan = data?.nilai_dikirim_sekolah?.[key];
+            if (nilaiTersimpan === undefined || nilaiTersimpan === null || nilaiTersimpan === '') return null;
+            const nilai = Number(nilaiTersimpan);
+            return Number.isFinite(nilai) && nilai >= 0 && nilai <= 100 ? nilai : null;
+        };
+
         window.hitungNilaiAkhirDariDataSiswa = function(data, semesterRaporAktif) {
             let kelasAngka = String(data?.kelas || "0").replace(/\D/g, "");
             
@@ -5316,7 +5332,7 @@ Kembalikan HANYA JSON valid dengan format:
                     htmlAbsenKelas = `<tr><td colspan="2" class="text-center py-3">Tidak ada data.</td></tr>`;
                     htmlAbsenGereja = `<tr><td colspan="2" class="text-center py-3">Tidak ada data.</td></tr>`;
                     htmlHarian = `<div class="alert alert-warning text-center">Tidak ada data siswa.</div>`;
-                    htmlRekap = `<tr><td colspan="9" class="text-center py-3">Tidak ada data.</td></tr>`;
+                    htmlRekap = `<tr><td colspan="10" class="text-center py-3">Tidak ada data.</td></tr>`;
                 }
 
                 filteredSiswa.forEach((data, index) => {
@@ -5458,6 +5474,9 @@ Kembalikan HANYA JSON valid dengan format:
                     const ptsDisplay = ringkasanData.pts !== 0 ? ringkasanData.pts : '—';
                     const pasDisplay = ringkasanData.pas !== 0 ? ringkasanData.pas : '—';
                     const nilaiAkhirDisplay = Number.isFinite(parseFloat(data.nilai_akhir_rapor)) ? Math.round(parseFloat(data.nilai_akhir_rapor)) : ringkasanData.nilaiAkhir;
+                    const tahunAjaranRekap = window.getTahunAjarUntukSemester(semesterAktifRekap);
+                    const nilaiKirimTersimpan = window.getNilaiDikirimSekolah(data, tahunAjaranRekap, semesterAktifRekap);
+                    const nilaiKirimDisplay = nilaiKirimTersimpan !== null ? nilaiKirimTersimpan : ringkasanData.nilaiAkhir;
 
                     htmlRekap += `
                         <tr>
@@ -5481,6 +5500,24 @@ Kembalikan HANYA JSON valid dengan format:
                             <td class="text-center h5 align-middle">
                                 <strong id="hasil_angka_${idSiswa}" class="text-primary">${nilaiAkhirDisplay}</strong>
                             </td>
+                            <td class="align-middle">
+                                <div class="d-flex flex-column align-items-center gap-1" style="min-width: 125px;">
+                                    <input
+                                        type="number"
+                                        id="nilai_kirim_${idSiswa}"
+                                        class="form-control form-control-sm text-center fw-bold"
+                                        min="0" max="100" step="0.01"
+                                        inputmode="decimal"
+                                        aria-label="Nilai yang dikirim ke sekolah untuk ${nama}"
+                                        value="${nilaiKirimDisplay}">
+                                    <button
+                                        type="button"
+                                        id="btn_nilai_kirim_${idSiswa}"
+                                        class="btn btn-outline-primary btn-sm w-100"
+                                        onclick="window.simpanNilaiDikirimSekolah('${idSiswa}')">💾 Simpan</button>
+                                    <small id="status_nilai_kirim_${idSiswa}" class="small text-center ${nilaiKirimTersimpan !== null ? 'text-success' : 'text-muted'}">${nilaiKirimTersimpan !== null ? 'Nilai tersimpan' : 'Nilai kalkulasi'}</small>
+                                </div>
+                            </td>
                             <td>
                                 <button class="btn btn-sm btn-info text-white fw-bold mb-2 w-100" onclick="window.eksekusiKalkulasi('${idSiswa}', '${kelas.replace(/'/g, "\'")}')">✨ Kalkulasi & Buat Deskripsi</button>
                                 <textarea id="hasil_teks_${idSiswa}" class="form-control" rows="3" readonly>${data.deskripsi_rapor || ''}</textarea>
@@ -5488,7 +5525,7 @@ Kembalikan HANYA JSON valid dengan format:
                             <td class="text-center align-middle">
                                 <div class="d-grid gap-1">
                                     <button class="btn btn-warning btn-sm fw-bold" ${ringkasanData.pts === 0 ? 'disabled title="Nilai PTS belum tersedia"' : ''} onclick="window.prosesCetak('PTS', '${nama.replace(/'/g, "\'")}', '${kelas.replace(/'/g, "\'")}', '${ringkasanData.pts}', '')">🖨️ Cetak Nilai PTS</button>
-                                    <button class="btn btn-success btn-sm fw-bold" ${ringkasanData.pas === 0 ? 'disabled title="Nilai PAS belum tersedia"' : ''} onclick="window.prosesCetak('PAS', '${nama.replace(/'/g, "\'")}', '${kelas.replace(/'/g, "\'")}', '${ringkasanData.nilaiAkhir}', document.getElementById('hasil_teks_${idSiswa}').value)">🖨️ Cetak Rapor PAS</button>
+                                    <button class="btn btn-success btn-sm fw-bold" ${ringkasanData.pas === 0 ? 'disabled title="Nilai PAS belum tersedia"' : ''} onclick="window.prosesCetakRaporSiswa('${idSiswa}', '${nama.replace(/'/g, "\'")}', '${kelas.replace(/'/g, "\'")}', '${ringkasanData.nilaiAkhir}', document.getElementById('hasil_teks_${idSiswa}').value)">🖨️ Cetak Rapor PAS</button>
                                 </div>
                             </td>
                         </tr>`;
@@ -5539,6 +5576,80 @@ Kembalikan HANYA JSON valid dengan format:
                 document.getElementById("tabelRekap").innerHTML = htmlRekap;
             } catch (error) { 
                 console.error("Error pada muatDataSiswa:", error); 
+            }
+        };
+
+        window.simpanNilaiDikirimSekolah = async function(idSiswa) {
+            if (window.currentUserRole !== 'guru') {
+                alert('Hanya akun guru yang dapat mengubah nilai yang dikirim ke sekolah.');
+                return;
+            }
+
+            const input = document.getElementById(`nilai_kirim_${idSiswa}`);
+            const status = document.getElementById(`status_nilai_kirim_${idSiswa}`);
+            const tombol = document.getElementById(`btn_nilai_kirim_${idSiswa}`);
+            if (!input) return;
+
+            const teksNilai = String(input.value || '').trim();
+            const nilai = Number(teksNilai);
+            if (!teksNilai || !Number.isFinite(nilai) || nilai < 0 || nilai > 100) {
+                alert('Isi nilai antara 0 sampai 100. Nilai boleh menggunakan desimal.');
+                input.focus();
+                return;
+            }
+
+            const semester = document.getElementById('semesterRaporAI')?.value || window.getSemesterBerjalan();
+            const tahunAjaran = window.getTahunAjarUntukSemester(semester);
+            const key = window.getKunciNilaiDikirimSekolah(tahunAjaran, semester);
+            const nilaiRef = doc(db, 'siswa', idSiswa);
+            const labelAwal = tombol?.innerText || '💾 Simpan';
+
+            if (tombol) {
+                tombol.disabled = true;
+                tombol.innerText = 'Menyimpan...';
+            }
+            if (status) {
+                status.className = 'small text-muted text-center';
+                status.innerText = 'Menyimpan ke Firebase...';
+            }
+
+            try {
+                const snap = await getDoc(nilaiRef);
+                if (!snap.exists()) throw new Error('Data siswa tidak ditemukan di Firebase.');
+                const dataTerbaru = snap.data() || {};
+                const mapNilaiLama = dataTerbaru.nilai_dikirim_sekolah && typeof dataTerbaru.nilai_dikirim_sekolah === 'object'
+                    ? dataTerbaru.nilai_dikirim_sekolah
+                    : {};
+
+                await setDoc(nilaiRef, {
+                    nilai_dikirim_sekolah: { ...mapNilaiLama, [key]: nilai },
+                    nilai_dikirim_sekolah_diperbarui: new Date().toISOString()
+                }, { merge: true });
+
+                const dataLokal = window.dataSiswaRekap?.[idSiswa] || { id: idSiswa };
+                dataLokal.nilai_dikirim_sekolah = {
+                    ...(dataLokal.nilai_dikirim_sekolah || {}),
+                    [key]: nilai
+                };
+                window.dataSiswaRekap[idSiswa] = dataLokal;
+
+                input.value = String(nilai);
+                if (status) {
+                    status.className = 'small text-success text-center fw-bold';
+                    status.innerText = `Tersimpan · ${semester} · ${tahunAjaran}`;
+                }
+            } catch (error) {
+                console.error('Gagal menyimpan nilai yang dikirim ke sekolah:', error);
+                if (status) {
+                    status.className = 'small text-danger text-center';
+                    status.innerText = 'Gagal menyimpan';
+                }
+                alert('Nilai belum berhasil disimpan ke Firebase.\n\n' + (error?.message || error));
+            } finally {
+                if (tombol) {
+                    tombol.disabled = false;
+                    tombol.innerText = labelAwal;
+                }
             }
         };
 
@@ -8544,6 +8655,19 @@ Tulis langsung satu deskripsi singkat.`;
             const ringkasan = window.hitungNilaiAkhirDariDataSiswa(data, semesterRapor);
             nilaiEl.innerText = ringkasan.nilaiAkhir;
 
+            const tahunAjaranRapor = window.getTahunAjarUntukSemester(semesterRapor);
+            const nilaiKirimAktif = window.getNilaiDikirimSekolah(data, tahunAjaranRapor, semesterRapor);
+            data.nilai_akhir_rapor = ringkasan.nilaiAkhir;
+            window.dataSiswaRekap = window.dataSiswaRekap || {};
+            window.dataSiswaRekap[idSiswa] = {
+                ...(window.dataSiswaRekap[idSiswa] || {}),
+                ...data
+            };
+            const inputNilaiKirim = document.getElementById(`nilai_kirim_${idSiswa}`);
+            if (inputNilaiKirim && nilaiKirimAktif === null) {
+                inputNilaiKirim.value = String(ringkasan.nilaiAkhir);
+            }
+
             try {
                 await updateDoc(doc(db, 'siswa', idSiswa), {
                     nilai_harian_rata_rata: ringkasan.nilaiHarian,
@@ -10111,6 +10235,39 @@ Hasil ujian sudah masuk ke arsip Hasil Jawaban Siswa. Sinkronisasi nilai rapor d
             document.getElementById('sisDeskripsiRapor').value = `${s.nama_siswa} menunjukkan keaktifan kehadiran kelas ${absKls}% dan gereja ${absGrj}%. Dalam capaian Fase ${atp.fase}, ${s.nama_siswa} mampu ${atp.teks} Nilai Akhir: ${nilaiAkhir}.`;
         };
 
+        window.prosesCetakRaporSiswa = function(idSiswa, nama, kelas, nilaiKalkulasi, deskripsi) {
+            const semester = document.getElementById('semesterRaporAI')?.value || window.getSemesterBerjalan();
+            const tahunAjaran = window.getTahunAjarUntukSemester(semester);
+            const data = window.dataSiswaRekap?.[idSiswa] || {};
+            const nilaiTersimpan = window.getNilaiDikirimSekolah(data, tahunAjaran, semester);
+            const nilaiInputEl = document.getElementById(`nilai_kirim_${idSiswa}`);
+
+            const nilaiDasar = nilaiTersimpan !== null ? nilaiTersimpan : Number(nilaiKalkulasi);
+            if (!Number.isFinite(nilaiDasar)) {
+                alert('Nilai akhir kalkulasi belum tersedia. Jalankan Kalkulasi & Buat Deskripsi terlebih dahulu.');
+                return;
+            }
+
+            if (nilaiInputEl) {
+                const teksInput = String(nilaiInputEl.value || '').trim();
+                const nilaiInput = Number(teksInput);
+                if (!teksInput || !Number.isFinite(nilaiInput) || nilaiInput < 0 || nilaiInput > 100) {
+                    alert('Isi Nilai yang Dikirim ke Sekolah dengan angka 0 sampai 100.');
+                    nilaiInputEl.focus();
+                    return;
+                }
+                if (Math.abs(nilaiInput - nilaiDasar) > 0.000001) {
+                    alert('Ada perubahan nilai yang belum disimpan. Tekan tombol Simpan pada kolom Nilai yang Dikirim ke Sekolah sebelum mencetak raport.');
+                    nilaiInputEl.focus();
+                    return;
+                }
+            }
+
+            // Jika guru belum pernah menyimpan nilai kiriman, gunakan nilai kalkulasi sebagai nilai awal.
+            const nilaiCetak = nilaiTersimpan !== null ? nilaiTersimpan : Number(nilaiKalkulasi);
+            window.prosesCetak('PAS', nama, kelas, nilaiCetak, deskripsi);
+        };
+
         window.prosesCetak = function(jenis, nama, kelas, nilai, deskripsi) {
             const tipe = String(jenis || '').toUpperCase();
             const isPTS = tipe === 'PTS';
@@ -10143,7 +10300,7 @@ Hasil ujian sudah masuk ke arsip Hasil Jawaban Siswa. Sinkronisasi nilai rapor d
 
             const labelNilai = document.getElementById('label-nilai');
             if (labelNilai) {
-                labelNilai.innerText = isPTS ? 'Nilai PTS (Ujian Tengah Semester)' : 'Nilai PAS (Nilai Akhir Semester)';
+                labelNilai.innerText = isPTS ? 'Nilai PTS (Ujian Tengah Semester)' : 'Nilai Akhir yang Dikirim ke Sekolah';
             }
 
             // PTS: hanya mencetak nilai hasil ujian tengah semester, tanpa deskripsi.
