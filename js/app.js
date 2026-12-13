@@ -10314,13 +10314,12 @@ Hasil ujian sudah masuk ke arsip Hasil Jawaban Siswa. Sinkronisasi nilai rapor d
                 }
             }
 
-            // Status iuran yang dicetak mengikuti tahun ajaran dan semester raport ini.
-            const ringkasanIuran = window.getRingkasanIuranUntukRapor(data, tahunAjaran, semester);
+            // Status iuran tetap tersedia di rekap guru, tetapi tidak dimasukkan ke cetak rapor.
             const nilaiCetak = nilaiTersimpan !== null ? nilaiTersimpan : Number(nilaiKalkulasi);
-            window.prosesCetak('PAS', nama, kelas, nilaiCetak, deskripsi, ringkasanIuran.teksCetak);
+            window.prosesCetak('PAS', nama, kelas, nilaiCetak, deskripsi);
         };
 
-        window.prosesCetak = function(jenis, nama, kelas, nilai, deskripsi, statusIuran = '') {
+        window.prosesCetak = function(jenis, nama, kelas, nilai, deskripsi) {
             const tipe = String(jenis || '').toUpperCase();
             const isPTS = tipe === 'PTS';
             const isPAS = tipe === 'PAS';
@@ -10329,11 +10328,6 @@ Hasil ujian sudah masuk ke arsip Hasil Jawaban Siswa. Sinkronisasi nilai rapor d
             document.getElementById('cetak-kelas').innerText = kelas;
             document.getElementById('cetak-nilai').innerText = nilai;
             document.getElementById('cetak-deskripsi').innerText = deskripsi || '';
-            const barisStatusIuran = document.getElementById('baris-status-iuran');
-            const cetakStatusIuran = document.getElementById('cetak-status-iuran');
-            if (cetakStatusIuran) cetakStatusIuran.innerText = statusIuran || '';
-            if (barisStatusIuran) barisStatusIuran.style.display = !isPTS && statusIuran ? '' : 'none';
-
             // Pilih logo berdasarkan jenjang:
             // Kelas 1-6 = KKG SD; Kelas 7-12 = MGMP SMP/SMA.
             const kelasNum = Number(String(kelas || '').replace(/\D/g, ''));
