@@ -3207,7 +3207,7 @@ Hanya masukkan kelas yang benar-benar ditemukan. Untuk kelas yang ditemukan namu
             window.scanArsipJawabanPaths = fotoRTDBPaths;
             window.scanArsipFingerprintTerarsip = fingerprint;
             window.scanArsipPendingFingerprint = '';
-            return refArsip.id;
+            return archiveId;
         };
 
 
