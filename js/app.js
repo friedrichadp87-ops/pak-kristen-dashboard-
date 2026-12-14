@@ -5758,7 +5758,9 @@ Kembalikan HANYA JSON valid dengan format:
                             <td class="text-center align-middle">
                                 <div class="d-grid gap-1">
                                     <button class="btn btn-warning btn-sm fw-bold" ${ringkasanData.pts === 0 ? 'disabled title="Nilai PTS belum tersedia"' : ''} onclick="window.prosesCetak('PTS', '${nama.replace(/'/g, "\'")}', '${kelas.replace(/'/g, "\'")}', '${ringkasanData.pts}', '')">🖨️ Cetak Nilai PTS</button>
+                                    <button type="button" data-rapor-jpg-busy="PTS" class="btn btn-outline-warning btn-sm fw-bold" ${ringkasanData.pts === 0 ? 'disabled title="Nilai PTS belum tersedia"' : ''} onclick="window.prosesCetak('PTS', '${nama.replace(/'/g, "\'")}', '${kelas.replace(/'/g, "\'")}', '${ringkasanData.pts}', '', 'jpg')">⬇️ Simpan JPG PTS</button>
                                     <button class="btn btn-success btn-sm fw-bold" ${ringkasanData.pas === 0 ? 'disabled title="Nilai PAS belum tersedia"' : ''} onclick="window.prosesCetakRaporSiswa('${idSiswa}', '${nama.replace(/'/g, "\'")}', '${kelas.replace(/'/g, "\'")}', '${ringkasanData.nilaiAkhir}', document.getElementById('hasil_teks_${idSiswa}').value)">🖨️ Cetak Rapor PAS</button>
+                                    <button type="button" data-rapor-jpg-busy="PAS" class="btn btn-outline-success btn-sm fw-bold" ${ringkasanData.pas === 0 ? 'disabled title="Nilai PAS belum tersedia"' : ''} onclick="window.prosesCetakRaporSiswa('${idSiswa}', '${nama.replace(/'/g, "\'")}', '${kelas.replace(/'/g, "\'")}', '${ringkasanData.nilaiAkhir}', document.getElementById('hasil_teks_${idSiswa}').value, 'jpg')">⬇️ Simpan JPG PAS</button>
                                 </div>
                             </td>
                         </tr>`;
@@ -10468,7 +10470,7 @@ Hasil ujian sudah masuk ke arsip Hasil Jawaban Siswa. Sinkronisasi nilai rapor d
             document.getElementById('sisDeskripsiRapor').value = `${s.nama_siswa} menunjukkan keaktifan kehadiran kelas ${absKls}% dan gereja ${absGrj}%. Dalam capaian Fase ${atp.fase}, ${s.nama_siswa} mampu ${atp.teks} Nilai Akhir: ${nilaiAkhir}.`;
         };
 
-        window.prosesCetakRaporSiswa = function(idSiswa, nama, kelas, nilaiKalkulasi, deskripsi) {
+        window.prosesCetakRaporSiswa = function(idSiswa, nama, kelas, nilaiKalkulasi, deskripsi, formatOutput = 'print') {
             const semester = document.getElementById('semesterRaporAI')?.value || window.getSemesterBerjalan();
             const tahunAjaran = window.getTahunAjarUntukSemester(semester);
             const data = window.dataSiswaRekap?.[idSiswa] || {};
@@ -10498,10 +10500,63 @@ Hasil ujian sudah masuk ke arsip Hasil Jawaban Siswa. Sinkronisasi nilai rapor d
 
             // Status iuran tetap tersedia di rekap guru, tetapi tidak dimasukkan ke cetak rapor.
             const nilaiCetak = nilaiTersimpan !== null ? nilaiTersimpan : Number(nilaiKalkulasi);
-            window.prosesCetak('PAS', nama, kelas, nilaiCetak, deskripsi);
+            window.prosesCetak('PAS', nama, kelas, nilaiCetak, deskripsi, formatOutput);
         };
 
-        window.prosesCetak = function(jenis, nama, kelas, nilai, deskripsi) {
+        // Ekspor rapor ke JPG langsung dari browser (tanpa menyimpan PDF).
+        window.unduhRaporSebagaiJPG = async function(jenis) {
+            const tipe = String(jenis || '').toUpperCase() === 'PTS' ? 'PTS' : 'PAS';
+            const area = document.getElementById('area-cetak');
+            if (!area) return alert('Area rapor tidak ditemukan.');
+            if (typeof window.html2canvas !== 'function') return alert('Fitur JPG belum termuat. Periksa koneksi internet lalu muat ulang aplikasi.');
+
+            const nama = String(document.getElementById('cetak-nama')?.textContent || 'Siswa').trim();
+            const semester = String(document.getElementById('cetak-semester')?.textContent || '').trim();
+            const aman = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'Siswa';
+            const namaFile = 'Rapor_' + tipe + '_' + aman(nama) + '_' + aman(semester.replace(/\s*\/\s*/g, '-')) + '.jpg';
+            const tombol = document.querySelector('[data-rapor-jpg-busy="' + tipe + '"]');
+            const teksTombol = tombol?.textContent || '';
+            if (tombol) { tombol.disabled = true; tombol.textContent = '⏳ Membuat JPG...'; }
+            let stage = null;
+            try {
+                area.classList.add('siap-cetak');
+                stage = document.createElement('div');
+                stage.setAttribute('aria-hidden', 'true');
+                stage.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;z-index:-1;overflow:visible;background:#ffffff;pointer-events:none;';
+                const clone = area.cloneNode(true);
+                clone.removeAttribute('id');
+                clone.classList.add('siap-cetak');
+                clone.style.cssText += ';display:block!important;position:static!important;left:auto!important;top:auto!important;width:794px!important;max-width:none!important;margin:0!important;padding:20px!important;box-sizing:border-box!important;background:#ffffff!important;';
+                stage.appendChild(clone);
+                document.body.appendChild(stage);
+                const images = Array.from(clone.querySelectorAll('img'));
+                await Promise.all(images.map(img => {
+                    if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+                    if (typeof img.decode === 'function') return img.decode().catch(() => undefined);
+                    return new Promise(resolve => { img.onload = resolve; img.onerror = resolve; });
+                }));
+                const canvas = await window.html2canvas(clone, {
+                    backgroundColor:'#ffffff', scale:2, useCORS:true, allowTaint:false, logging:false,
+                    width:794, windowWidth:794, scrollX:0, scrollY:0
+                });
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.94));
+                if (!blob) throw new Error('Browser gagal membuat file JPG dari rapor.');
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url; link.download = namaFile;
+                document.body.appendChild(link); link.click(); link.remove();
+                window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+            } catch (error) {
+                console.error('Gagal mengekspor rapor JPG:', error);
+                alert('Rapor belum berhasil disimpan sebagai JPG: ' + String(error?.message || error));
+            } finally {
+                if (stage) stage.remove();
+                area.classList.remove('siap-cetak');
+                if (tombol) { tombol.disabled = false; tombol.textContent = teksTombol || '⬇️ Simpan JPG'; }
+            }
+        };
+
+        window.prosesCetak = function(jenis, nama, kelas, nilai, deskripsi, formatOutput = 'print') {
             const tipe = String(jenis || '').toUpperCase();
             const isPTS = tipe === 'PTS';
             const isPAS = tipe === 'PAS';
@@ -10558,6 +10613,12 @@ Hasil ujian sudah masuk ke arsip Hasil Jawaban Siswa. Sinkronisasi nilai rapor d
                     : `RAPOR NILAI AKHIR SEMESTER TP. ${tahunAjaranCetak.replace('-', '/')}`;
             }
 
+            const modeOutput = String(formatOutput || 'print').toLowerCase();
+            if (modeOutput === 'jpg') {
+                document.body.classList.remove('print-mode-answer-sheet', 'print-mode-rapor');
+                window.unduhRaporSebagaiJPG(tipe);
+                return;
+            }
             document.body.classList.remove('print-mode-answer-sheet');
             document.body.classList.add('print-mode-rapor');
             document.getElementById('area-cetak').classList.add('siap-cetak');
