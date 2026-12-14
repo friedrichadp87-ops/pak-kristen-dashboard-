@@ -2613,11 +2613,183 @@ Hanya masukkan kelas yang benar-benar ditemukan. Untuk kelas yang ditemukan namu
             }
         };
 
-        // --- RESET STATE FORM KOREKSI FOTO KETIKA IDENTITAS BERUBAH ---
+        // --- KAMERA BROWSER + ANTRIAN MAKSIMAL LIMA FOTO UNTUK KOREKSI SISWA ---
         window.scanUploadSedangProses = false;
+        window.scanFotoFileQueue = Array.isArray(window.scanFotoFileQueue) ? window.scanFotoFileQueue : [];
+        window.scanKameraStream = null;
+
+        window.getFilesScanJawaban = function() {
+            return (Array.isArray(window.scanFotoFileQueue) ? window.scanFotoFileQueue : [])
+                .map(item => item && item.file)
+                .filter(file => file instanceof File);
+        };
+
+        window.renderDaftarFotoScanJawaban = function() {
+            const photos = Array.isArray(window.scanFotoFileQueue) ? window.scanFotoFileQueue : [];
+            const host = document.getElementById('scanDaftarFoto');
+            const count = document.getElementById('scanJumlahFoto');
+            const input = document.getElementById('scanKameraInput');
+            const takeButton = document.getElementById('btnAmbilFotoScan');
+            if (count) count.textContent = photos.length + '/5 foto';
+            if (input) input.disabled = photos.length >= 5;
+            if (takeButton) takeButton.disabled = photos.length >= 5;
+            if (!host) return;
+            host.replaceChildren();
+            if (!photos.length) {
+                const empty = document.createElement('div');
+                empty.className = 'col-12';
+                const note = document.createElement('small');
+                note.className = 'text-muted';
+                note.textContent = 'Belum ada foto. Buka kamera atau pilih foto dari perangkat.';
+                empty.appendChild(note);
+                host.appendChild(empty);
+                return;
+            }
+            photos.forEach((item, index) => {
+                const column = document.createElement('div');
+                column.className = 'col-6 col-md-4 col-xl-3';
+                const card = document.createElement('div');
+                card.className = 'border rounded p-2 h-100 bg-white';
+                const image = document.createElement('img');
+                image.src = item.previewUrl || URL.createObjectURL(item.file);
+                image.alt = 'Foto halaman ' + (index + 1);
+                image.style.cssText = 'width:100%;height:145px;object-fit:contain;background:#f8fafc;border-radius:6px;';
+                const title = document.createElement('small');
+                title.className = 'd-block text-truncate mt-1';
+                title.textContent = 'Halaman ' + (index + 1) + ' — ' + String(item.file?.name || 'Foto');
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'btn btn-sm btn-outline-danger w-100 mt-2';
+                remove.textContent = 'Hapus foto';
+                remove.disabled = window.scanUploadSedangProses;
+                remove.addEventListener('click', () => window.hapusFotoScanJawaban(index));
+                card.append(image, title, remove);
+                column.appendChild(card);
+                host.appendChild(column);
+            });
+        };
+
+        window.tutupKameraScanJawaban = function() {
+            const stream = window.scanKameraStream;
+            if (stream) stream.getTracks().forEach(track => track.stop());
+            window.scanKameraStream = null;
+            const video = document.getElementById('scanKameraVideo');
+            if (video) video.srcObject = null;
+            const panel = document.getElementById('scanKameraPanel');
+            if (panel) panel.classList.add('d-none');
+        };
+
+        window.bukaKameraScanJawaban = async function() {
+            if (window.scanUploadSedangProses) return;
+            if ((window.scanFotoFileQueue || []).length >= 5) {
+                alert('Maksimal 5 foto halaman untuk satu lembar jawaban.');
+                return;
+            }
+            if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+                alert('Kamera browser tidak tersedia. Gunakan tombol Pilih Foto dari Perangkat sebagai alternatif.');
+                return;
+            }
+            try {
+                window.tutupKameraScanJawaban();
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    audio: false,
+                    video: {
+                        facingMode: {ideal: 'environment'},
+                        width: {ideal: 1600},
+                        height: {ideal: 1200}
+                    }
+                });
+                const video = document.getElementById('scanKameraVideo');
+                const panel = document.getElementById('scanKameraPanel');
+                if (!video || !panel) {
+                    stream.getTracks().forEach(track => track.stop());
+                    throw new Error('Panel kamera tidak ditemukan pada halaman.');
+                }
+                window.scanKameraStream = stream;
+                video.srcObject = stream;
+                panel.classList.remove('d-none');
+                await video.play();
+            } catch (error) {
+                console.error('Kamera koreksi foto tidak dapat dibuka:', error);
+                window.tutupKameraScanJawaban();
+                alert('Kamera tidak dapat dibuka. Pastikan browser diizinkan memakai kamera dan halaman dibuka melalui HTTPS. ' + String(error?.message || ''));
+            }
+        };
+
+        window.ambilFotoScanJawaban = async function() {
+            if (window.scanUploadSedangProses) return;
+            const photos = window.scanFotoFileQueue || [];
+            if (photos.length >= 5) {
+                alert('Maksimal 5 foto halaman untuk satu lembar jawaban.');
+                return;
+            }
+            const video = document.getElementById('scanKameraVideo');
+            if (!window.scanKameraStream || !video || !video.videoWidth || !video.videoHeight) {
+                alert('Kamera belum siap. Tekan Buka Kamera terlebih dahulu.');
+                return;
+            }
+            try {
+                const canvas = document.createElement('canvas');
+                const scale = Math.min(1, 1800 / video.videoWidth, 1800 / video.videoHeight);
+                canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+                canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+                const context = canvas.getContext('2d');
+                if (!context) throw new Error('Browser tidak dapat menyiapkan foto.');
+                context.drawImage(video, 0, 0, canvas.width, canvas.height);
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.86));
+                if (!blob) throw new Error('Foto gagal dibuat. Coba ambil ulang.');
+                const nomor = photos.length + 1;
+                const file = new File([blob], 'jawaban-halaman-' + nomor + '-' + Date.now() + '.jpg', {type:'image/jpeg'});
+                window.resetStateScanJawaban({clearFile:false, preservePhotos:true});
+                window.scanFotoFileQueue.push({file, previewUrl:URL.createObjectURL(file)});
+                window.renderDaftarFotoScanJawaban();
+            } catch (error) {
+                console.error('Gagal mengambil foto jawaban:', error);
+                alert('Foto tidak berhasil diambil: ' + String(error?.message || error));
+            }
+        };
+
+        window.pilihFotoScanJawaban = function() {
+            if (window.scanUploadSedangProses) return;
+            const input = document.getElementById('scanKameraInput');
+            const selected = Array.from(input?.files || []);
+            if (input) input.value = '';
+            if (!selected.length) return;
+            const invalid = selected.filter(file => !String(file.type || '').toLowerCase().startsWith('image/'));
+            if (invalid.length) {
+                alert('Form ini hanya menerima foto JPG/PNG atau gambar lain yang didukung browser. PDF tidak diterima.');
+            }
+            const valid = selected.filter(file => String(file.type || '').toLowerCase().startsWith('image/'));
+            const ruang = Math.max(0, 5 - (window.scanFotoFileQueue || []).length);
+            if (!ruang) {
+                alert('Maksimal 5 foto halaman sudah tercapai.');
+                return;
+            }
+            if (valid.length > ruang) {
+                alert('Maksimal 5 foto. Hanya ' + ruang + ' foto pertama yang ditambahkan.');
+            }
+            if (!valid.length) return;
+            window.resetStateScanJawaban({clearFile:false, preservePhotos:true});
+            valid.slice(0, ruang).forEach(file => {
+                window.scanFotoFileQueue.push({file, previewUrl:URL.createObjectURL(file)});
+            });
+            window.renderDaftarFotoScanJawaban();
+        };
+
+        window.hapusFotoScanJawaban = function(index) {
+            if (window.scanUploadSedangProses) return;
+            const photos = window.scanFotoFileQueue || [];
+            if (!Number.isInteger(index) || index < 0 || index >= photos.length) return;
+            const [removed] = photos.splice(index, 1);
+            if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+            window.resetStateScanJawaban({clearFile:false, preservePhotos:true});
+            window.renderDaftarFotoScanJawaban();
+        };
+
         window.resetStateScanJawaban = function(options = {}) {
             if (window.scanUploadSedangProses) return false;
             const clearFile = options.clearFile !== false;
+            const preservePhotos = options.preservePhotos === true;
             window.scanSiswaAktif = null;
             window.scanFotoJawabanTersimpan = [];
             window.scanArsipJawabanId = null;
@@ -2630,6 +2802,13 @@ Hanya masukkan kelas yang benar-benar ditemukan. Untuk kelas yang ditemukan namu
 
             const input = document.getElementById('scanKameraInput');
             if (clearFile && input) input.value = '';
+            if (!preservePhotos) {
+                (window.scanFotoFileQueue || []).forEach(item => {
+                    if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
+                });
+                window.scanFotoFileQueue = [];
+                window.tutupKameraScanJawaban();
+            }
             const card = document.getElementById('hasilScanCard');
             if (card) card.classList.add('d-none');
             const nilai = document.getElementById('hasilScanNilai');
@@ -2645,11 +2824,12 @@ Hanya masukkan kelas yang benar-benar ditemukan. Untuk kelas yang ditemukan namu
                 processBtn.disabled = false;
                 processBtn.textContent = '💾 Simpan Jawaban & Arsip';
             }
+            window.renderDaftarFotoScanJawaban();
             return true;
         };
 
-        window.ubahPilihanScanJawaban = function(keepSelectedFile = false) {
-            if (!window.resetStateScanJawaban({clearFile:!keepSelectedFile})) return;
+        window.ubahPilihanScanJawaban = function() {
+            if (!window.resetStateScanJawaban({clearFile:true})) return;
             window.perbaruiStatusKunciSiswa();
         };
 
@@ -3417,31 +3597,33 @@ Kembalikan HANYA JSON valid dengan format:
             const jenis = document.getElementById('scanJenisUjian')?.value || 'pts';
             const semester = document.getElementById('scanSemesterUjian')?.value || '';
             const inputFoto = document.getElementById('scanKameraInput');
-            const files = Array.from(inputFoto?.files || []);
+            const files = window.getFilesScanJawaban();
             const btn = document.getElementById('btnProsesScan');
             const siswa = window.dataSiswaRekap?.[idSiswa];
 
             if (window.scanUploadSedangProses) return;
             if (!idSiswa || !siswa) return alert('Pilih siswa terlebih dahulu!');
             if (!semester) return alert('Pilih Semester 1 atau Semester 2 untuk jawaban siswa terlebih dahulu.');
-            if (!files.length) return alert('Pilih minimal satu foto atau PDF lembar jawaban siswa!');
+            if (!files.length) return alert('Ambil atau pilih minimal satu foto lembar jawaban siswa!');
+            if (files.length > 5) return alert('Maksimal 5 foto halaman untuk satu lembar jawaban.');
 
-            const filesValid = files.filter(file => {
-                const mime = String(file?.type || '').toLowerCase();
-                return mime.startsWith('image/') || mime === 'application/pdf' || String(file?.name || '').toLowerCase().endsWith('.pdf');
-            });
-            if (!filesValid.length) return alert('File harus berupa foto JPG/PNG atau PDF.');
+            const filesValid = files.filter(file => String(file?.type || '').toLowerCase().startsWith('image/'));
+            if (filesValid.length !== files.length) return alert('Form Koreksi Foto Siswa hanya menerima file gambar. PDF dan dokumen tidak diterima.');
             const fileMetadata = filesValid.map(file => ({
                 nama_file:String(file.name || 'lembar-jawaban').trim(),
                 ukuran_asli:Number(file.size || 0),
                 mime_type:String(file.type || '').toLowerCase()
             }));
             const fingerprint = window._buatFingerprintArsipScan(idSiswa, jenis, semester, fileMetadata);
+            window.tutupKameraScanJawaban();
             const lockControls = [
                 document.getElementById('scanSiswaId'),
                 document.getElementById('scanJenisUjian'),
                 document.getElementById('scanSemesterUjian'),
-                inputFoto
+                inputFoto,
+                document.getElementById('btnBukaKameraScan'),
+                document.getElementById('btnAmbilFotoScan'),
+                document.getElementById('btnTutupKameraScan')
             ].filter(Boolean);
             const lockStates = lockControls.map(el => el.disabled);
 
@@ -3584,12 +3766,12 @@ Kembalikan HANYA JSON valid dengan format:
             const forceKunci = Boolean(options.forceKunci);
             const idSiswa = document.getElementById('scanSiswaId')?.value || '';
             const jenis = document.getElementById('scanJenisUjian')?.value || 'pts';
-            const inputFoto = document.getElementById('scanKameraInput');
-            const files = inputFoto?.files;
+            const files = window.getFilesScanJawaban();
             const btn = document.getElementById('btnProsesScan');
             const siswa = window.dataSiswaRekap?.[idSiswa];
             if (!idSiswa || !siswa) return alert('Pilih siswa terlebih dahulu!');
-            if (!forceKunci && (!files || files.length === 0)) return alert('Pilih minimal satu foto atau PDF lembar jawaban siswa!');
+            if (!forceKunci && (!files || files.length === 0)) return alert('Ambil atau pilih minimal satu foto lembar jawaban siswa!');
+            if (!forceKunci && files.length > 5) return alert('Maksimal 5 foto halaman untuk satu lembar jawaban siswa.');
             if (forceKunci && (!Array.isArray(window.scanFotoJawabanTersimpan) || !window.scanFotoJawabanTersimpan.length)) return alert('Belum ada arsip scan jawaban siswa yang bisa dikoreksi ulang.');
 
             if (btn) { btn.disabled = true; btn.innerHTML = forceKunci ? '🔄 AI sedang mengoreksi ulang...' : `🤖 AI sedang membaca ${files?.length || 0} file...`; }
