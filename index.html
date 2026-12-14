@@ -1215,10 +1215,32 @@
                             </div>
                         </div>
 
-                        <label class="form-label small fw-bold">Upload Lembar Jawaban Siswa</label>
-                        <div class="alert alert-warning small py-2 mb-2">Gunakan foto JPG/PNG yang jelas atau <strong>PDF hasil scan dokumen</strong>. Untuk hasil tulisan yang lebih rapi, PDF dari aplikasi scan dokumen sangat disarankan.</div>
-                        <input type="file" id="scanKameraInput" accept="image/*,.pdf,application/pdf" multiple class="form-control form-control-lg border-primary mb-2" onchange="window.ubahPilihanScanJawaban(true)">
-                        <small class="text-muted d-block mb-3">Boleh memilih beberapa foto halaman atau PDF multi-halaman. Urutkan file sesuai urutan halaman soal. PDF akan dipertahankan sebagai PDF saat diarsipkan.</small>
+                        <label class="form-label small fw-bold">Foto Lembar Jawaban Siswa</label>
+                        <div class="alert alert-info small py-2 mb-2">
+                            Gunakan foto JPG/PNG yang jelas. Ambil sampai <strong>5 foto halaman</strong> dalam satu sesi kamera. Foto dapat diambil satu per satu, diperiksa, dihapus, atau diulang sebelum disimpan. PDF tidak digunakan pada form ini.
+                        </div>
+                        <div class="d-flex flex-wrap gap-2 mb-2">
+                            <button type="button" id="btnBukaKameraScan" class="btn btn-primary fw-bold" onclick="window.bukaKameraScanJawaban()">📷 Buka Kamera</button>
+                            <label for="scanKameraInput" id="btnPilihFotoScan" class="btn btn-outline-primary fw-bold mb-0">🖼️ Pilih Foto dari Perangkat</label>
+                            <input type="file" id="scanKameraInput" accept="image/*" multiple class="d-none" onchange="window.pilihFotoScanJawaban()">
+                        </div>
+                        <div id="scanKameraPanel" class="d-none border rounded p-2 mb-3 bg-light">
+                            <video id="scanKameraVideo" autoplay playsinline muted style="width:100%;max-height:360px;object-fit:contain;background:#111;border-radius:8px;"></video>
+                            <div class="d-flex flex-wrap gap-2 mt-2">
+                                <button type="button" id="btnAmbilFotoScan" class="btn btn-success fw-bold" onclick="window.ambilFotoScanJawaban()">📸 Ambil Foto Halaman</button>
+                                <button type="button" id="btnTutupKameraScan" class="btn btn-outline-secondary" onclick="window.tutupKameraScanJawaban()">Tutup Kamera</button>
+                            </div>
+                            <small class="text-muted d-block mt-2">Arahkan kamera ke satu halaman penuh, pastikan tulisan terlihat jelas, lalu ambil foto. Kamera tetap aktif untuk halaman berikutnya.</small>
+                        </div>
+                        <div class="border rounded p-2 mb-3">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                                <strong class="small">Foto halaman yang dipilih</strong>
+                                <span id="scanJumlahFoto" class="badge bg-primary">0/5 foto</span>
+                            </div>
+                            <div id="scanDaftarFoto" class="row g-2">
+                                <div class="col-12"><small class="text-muted">Belum ada foto. Buka kamera atau pilih foto dari perangkat.</small></div>
+                            </div>
+                        </div>
 
                         <button id="btnProsesScan" class="btn btn-success fw-bold w-100 py-3 mt-auto shadow-sm" onclick="window.simpanJawabanScanKeDatabase()">💾 Simpan Jawaban & Arsip</button>
                     </div>
